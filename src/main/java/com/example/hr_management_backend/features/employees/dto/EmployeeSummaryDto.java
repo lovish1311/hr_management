@@ -33,6 +33,7 @@ public class EmployeeSummaryDto {
     private String todayAttendanceStatus; // e.g. PRESENT, LATE, ABSENT, ON_LEAVE, EXEMPT
     private String todayAttendanceStatusFormatted;
     private Integer leaveBalance;
+    private String profilePictureUrl;
     @Builder.Default
     private java.util.List<String> authorities = new java.util.ArrayList<>();
 }

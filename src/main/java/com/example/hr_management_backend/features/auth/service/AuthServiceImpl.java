@@ -107,11 +107,15 @@ public class AuthServiceImpl implements AuthService {
 
         String designation = null;
         String department = null;
+        String profilePictureUrl = null;
+        String name = null;
         if (employeeId != null) {
             var empOpt = employeeRepository.findById(employeeId);
             if (empOpt.isPresent()) {
                 designation = empOpt.get().getDesignation();
                 department = empOpt.get().getDepartment();
+                profilePictureUrl = empOpt.get().getProfilePictureUrl();
+                name = empOpt.get().getName();
             }
         }
 
@@ -120,6 +124,8 @@ public class AuthServiceImpl implements AuthService {
                 .type("Bearer")
                 .id(userId)
                 .email(userEmail)
+                .name(name)
+                .userName(name)
                 .role(userRole)
                 .roleFormatted(TextFormatter.formatRole(userRole))
                 .systemRole(systemRole != null ? systemRole : "NONE")
@@ -127,6 +133,7 @@ public class AuthServiceImpl implements AuthService {
                 .employeeId(employeeId)
                 .designation(designation)
                 .department(department)
+                .profilePictureUrl(profilePictureUrl)
                 .authorities(authorityList)
                 .build();
     }

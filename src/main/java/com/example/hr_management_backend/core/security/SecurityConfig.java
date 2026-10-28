@@ -48,16 +48,19 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    @org.springframework.beans.factory.annotation.Value("${app.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*,http://10.*,http://192.168.*,https://*}")
+    private List<String> allowedOriginPatterns;
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
+        configuration.setAllowedOriginPatterns(allowedOriginPatterns);
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "HEAD"));
         configuration.setAllowedHeaders(Arrays.asList(
                 "Authorization", "Cache-Control", "Content-Type", "Accept", "Origin",
-                "X-Requested-With", "X-Employee-Id", "x-employee-id", "*"
+                "X-Requested-With", "X-Employee-Id", "x-employee-id"
         ));
-        configuration.setExposedHeaders(Arrays.asList("Authorization", "X-Employee-Id", "x-employee-id", "*"));
+        configuration.setExposedHeaders(Arrays.asList("Authorization", "X-Employee-Id", "x-employee-id"));
         configuration.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
@@ -76,6 +79,7 @@ public class SecurityConfig {
                         auth.requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
                                 .requestMatchers("/api/auth/**").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/banners/images/**").permitAll()
+                                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/employees/avatars/**", "/api/employees/avatars/**").permitAll()
                                 .requestMatchers("/ws/**", "/ws/tambola/**", "/ws/scribbil/**", "/ws/draw-and-guess/**").permitAll()
                                 .requestMatchers("/", "/index.html", "/*.js", "/*.json", "/*.wasm", "/*.png", "/assets/**", "/icons/**", "/canvaskit/**", "/flutter.js", "/flutter_bootstrap.js", "/flutter_service_worker.js").permitAll()
                                 .requestMatchers("/api/**", "/api/v1/**").authenticated()

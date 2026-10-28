@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -80,12 +81,29 @@ public class DashboardServiceImpl implements DashboardService {
         // Await all parallel futures concurrently
         CompletableFuture.allOf(totalEmployeesFuture, presentTodayFuture, onLeaveTodayFuture, pendingLeavesFuture).join();
 
+        // ── ROLE ISOLATION GUARD ──────────────────────────────────────────
+        // Personal leave reasons and pending leave lists are reserved for managers and HR/Admins
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean canViewPendingLeaves = false;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            canViewPendingLeaves = auth.getAuthorities().stream().anyMatch(a ->
+                    "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                    || "ROLE_ADMIN".equals(a.getAuthority())
+                    || "ROLE_HR".equals(a.getAuthority())
+                    || "ROLE_MANAGER".equals(a.getAuthority())
+            );
+        }
+
         try {
+            List<DashboardStatsResponse.PendingLeaveDto> visiblePendingLeaves = canViewPendingLeaves
+                    ? pendingLeavesFuture.get()
+                    : Collections.emptyList();
+
             return DashboardStatsResponse.builder()
                     .totalEmployees(totalEmployeesFuture.get())
                     .presentToday(presentTodayFuture.get())
                     .onLeaveToday(onLeaveTodayFuture.get())
-                    .pendingLeaves(pendingLeavesFuture.get())
+                    .pendingLeaves(visiblePendingLeaves)
                     .build();
         } catch (Exception e) {
             log.error("Error collecting parallel dashboard metrics, falling back to synchronous defaults", e);

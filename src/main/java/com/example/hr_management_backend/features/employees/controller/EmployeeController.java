@@ -99,8 +99,14 @@ public class EmployeeController {
     private final StarredPeerRepository starredPeerRepository;
 
     @GetMapping("/starred")
-    public ResponseEntity<List<Long>> getStarredPeers(@RequestParam(defaultValue = "1") Long starrerId) {
-        List<Long> starredIds = starredPeerRepository.findByStarrerEmployeeId(starrerId)
+    public ResponseEntity<List<Long>> getStarredPeers(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal,
+            @RequestParam(required = false) Long starrerId) {
+        Long authenticatedEmpId = (principal != null && principal.getEmployeeId() != null)
+                ? principal.getEmployeeId()
+                : (starrerId != null ? starrerId : 1L);
+
+        List<Long> starredIds = starredPeerRepository.findByStarrerEmployeeId(authenticatedEmpId)
                 .stream()
                 .map(com.example.hr_management_backend.features.employees.model.StarredPeer::getStarredEmployeeId)
                 .toList();
@@ -111,15 +117,20 @@ public class EmployeeController {
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<java.util.Map<String, Object>> toggleStarPeer(
             @PathVariable Long starredEmployeeId,
-            @RequestParam(defaultValue = "1") Long starrerId) {
-        var existing = starredPeerRepository.findByStarrerEmployeeIdAndStarredEmployeeId(starrerId, starredEmployeeId);
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal,
+            @RequestParam(required = false) Long starrerId) {
+        Long authenticatedEmpId = (principal != null && principal.getEmployeeId() != null)
+                ? principal.getEmployeeId()
+                : (starrerId != null ? starrerId : 1L);
+
+        var existing = starredPeerRepository.findByStarrerEmployeeIdAndStarredEmployeeId(authenticatedEmpId, starredEmployeeId);
         boolean isStarred;
         if (existing.isPresent()) {
-            starredPeerRepository.deleteByStarrerEmployeeIdAndStarredEmployeeId(starrerId, starredEmployeeId);
+            starredPeerRepository.deleteByStarrerEmployeeIdAndStarredEmployeeId(authenticatedEmpId, starredEmployeeId);
             isStarred = false;
         } else {
             starredPeerRepository.save(com.example.hr_management_backend.features.employees.model.StarredPeer.builder()
-                    .starrerEmployeeId(starrerId)
+                    .starrerEmployeeId(authenticatedEmpId)
                     .starredEmployeeId(starredEmployeeId)
                     .build());
             isStarred = true;
@@ -139,6 +150,63 @@ public class EmployeeController {
     public ResponseEntity<java.util.Map<String, String>> sendCredentials(@PathVariable Long id) {
         employeeService.sendCredentials(id);
         return ResponseEntity.ok(java.util.Map.of("message", "Credentials and activation key successfully dispatched."));
+    }
+
+    private final com.example.hr_management_backend.features.employees.service.AvatarStorageService avatarStorageService;
+
+    /**
+     * Self-service avatar upload.
+     * Strictly binds to the authenticated employee ID from UserPrincipal (Zero IDOR risk).
+     */
+    @PostMapping(value = "/me/profile-picture", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<java.util.Map<String, String>> uploadOwnProfilePicture(
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal) {
+        if (principal == null || principal.getEmployeeId() == null) {
+            throw new org.springframework.security.access.AccessDeniedException("No employee profile linked to current user.");
+        }
+        String secureUrl = avatarStorageService.uploadAvatar(principal.getEmployeeId(), file);
+        return ResponseEntity.ok(java.util.Map.of("profilePictureUrl", secureUrl));
+    }
+
+    /**
+     * Self-service avatar removal.
+     */
+    @DeleteMapping("/me/profile-picture")
+    public ResponseEntity<Void> removeOwnProfilePicture(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal) {
+        if (principal != null && principal.getEmployeeId() != null) {
+            avatarStorageService.removeAvatar(principal.getEmployeeId());
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Administrative avatar upload for HR / Admins.
+     */
+    @PostMapping(value = "/{id}/profile-picture", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR')")
+    public ResponseEntity<java.util.Map<String, String>> uploadEmployeeProfilePicture(
+            @PathVariable Long id,
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        String secureUrl = avatarStorageService.uploadAvatar(id, file);
+        return ResponseEntity.ok(java.util.Map.of("profilePictureUrl", secureUrl));
+    }
+
+    /**
+     * Serves local fallback avatar assets when Cloudinary CDN credentials are not provisioned.
+     */
+    @GetMapping("/avatars/{filename}")
+    public ResponseEntity<org.springframework.core.io.Resource> getLocalAvatar(@PathVariable String filename) {
+        org.springframework.core.io.Resource resource = avatarStorageService.loadAvatarAsResource(filename);
+        String contentType = "image/webp";
+        if (filename.endsWith(".png")) contentType = "image/png";
+        else if (filename.endsWith(".jpg") || filename.endsWith(".jpeg")) contentType = "image/jpeg";
+
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, contentType)
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "public, max-age=604800, stale-while-revalidate=86400")
+                .body(resource);
     }
 }
 

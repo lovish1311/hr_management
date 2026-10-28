@@ -107,9 +107,25 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Transactional
     @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
     public Employee createEmployee(Employee employee) {
+        String rawRole = employee.getRole() != null ? employee.getRole().trim().toUpperCase().replace("ROLE_", "") : "EMPLOYEE";
+        String rawSystemRole = employee.getSystemRole() != null ? employee.getSystemRole().trim().toUpperCase().replace("ROLE_", "") : "NONE";
+
+        if ("SUPER_ADMIN".equalsIgnoreCase(rawRole) || "SUPER_ADMIN".equalsIgnoreCase(rawSystemRole)) {
+            throw new IllegalArgumentException("SUPER_ADMIN role cannot be assigned during employee creation. Permitted roles are EMPLOYEE, MANAGER, HR, or ADMIN.");
+        }
+
+        if ("ADMIN".equalsIgnoreCase(rawRole)) {
+            employee.setRole("ADMIN");
+            employee.setSystemRole("ADMIN");
+        }
+
         if (employee.getEmployeeCode() == null || employee.getEmployeeCode().isBlank()) {
-            Long nextSeq = employeeRepository.getNextEmployeeCodeSequence();
-            employee.setEmployeeCode("EMP-" + nextSeq);
+            try {
+                Long nextSeq = employeeRepository.getNextEmployeeCodeSequence();
+                employee.setEmployeeCode("EMP-" + nextSeq);
+            } catch (Exception ex) {
+                employee.setEmployeeCode("EMP-" + System.currentTimeMillis());
+            }
         }
         if (employee.getJoiningDate() == null) {
             employee.setJoiningDate(LocalDate.now());
@@ -257,7 +273,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = "employee_details", key = "#id")
+    @Cacheable(value = "employee_details", key = "#id + '_' + (T(org.springframework.security.core.context.SecurityContextHolder).getContext().getAuthentication() != null ? T(org.springframework.security.core.context.SecurityContextHolder).getContext().getAuthentication().getName() : 'anon')")
     public EmployeeDetailDto getEmployeeDetail(Long id) {
         Employee employee = employeeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + id));
@@ -275,11 +291,10 @@ public class EmployeeServiceImpl implements EmployeeService {
             Employee manager = employeeRepository.findById(managerId)
                     .orElseThrow(() -> new ResourceNotFoundException("Manager not found with id: " + managerId));
             
-            // Automatically elevate role to MANAGER if currently EMPLOYEE
-            if ("EMPLOYEE".equalsIgnoreCase(manager.getRole())) {
-                manager.setRole("MANAGER");
-                employeeRepository.save(manager);
+            if (employeeId.equals(managerId)) {
+                throw new IllegalArgumentException("An employee cannot be assigned as their own manager.");
             }
+            validateEligibleManager(manager);
             employee.setManager(manager);
         } else {
             employee.setManager(null);
@@ -288,6 +303,18 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee saved = employeeRepository.save(employee);
         return mapToSummaryDto(saved);
     }
+
+    private void validateEligibleManager(Employee manager) {
+        String role = manager.getRole() != null ? manager.getRole().trim().toUpperCase().replace("ROLE_", "") : "";
+        String systemRole = manager.getSystemRole() != null ? manager.getSystemRole().trim().toUpperCase().replace("ROLE_", "") : "";
+        boolean isEligible = java.util.Set.of("ADMIN", "SUPER_ADMIN", "MANAGER", "HR").contains(role)
+                || java.util.Set.of("ADMIN", "SUPER_ADMIN", "MANAGER", "HR").contains(systemRole);
+
+        if (!isEligible) {
+            throw new IllegalArgumentException("Only employees with MANAGER, HR, or ADMIN roles can be assigned as direct manager or leave approver. Regular employees cannot be approvers.");
+        }
+    }
+
 
     @Override
     @Transactional
@@ -435,6 +462,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .todayAttendanceStatus(todayStatus)
                 .todayAttendanceStatusFormatted(TextFormatter.formatStatus(todayStatus))
                 .leaveBalance(computeLeaveBalance(employee.getId()))
+                .profilePictureUrl(employee.getProfilePictureUrl())
                 .authorities(authorities != null ? authorities : java.util.Collections.emptyList())
                 .build();
     }
@@ -604,7 +632,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             }
         }
 
-        return EmployeeDetailDto.builder()
+        EmployeeDetailDto dto = EmployeeDetailDto.builder()
                 .id(employee.getId())
                 .employeeCode(employee.getEmployeeCode())
                 .firstName(employee.getFirstName())
@@ -640,8 +668,43 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .isActivated(isActivated)
                 .accountStatus(accountStatus)
                 .accountStatusFormatted(TextFormatter.formatStatus(accountStatus))
+                .profilePictureUrl(employee.getProfilePictureUrl())
                 .authorities(authorities)
                 .build();
+
+        // ── PII MASKING DEFENSE-IN-DEPTH ──────────────────────────────────────────
+        // Only SUPER_ADMIN, ADMIN, HR, or the employee themselves can see sensitive PII.
+        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean isPrivilegedOrSelf = false;
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+            boolean hasPrivilege = auth.getAuthorities().stream().anyMatch(a ->
+                    "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                    || "ROLE_ADMIN".equals(a.getAuthority())
+                    || "ROLE_HR".equals(a.getAuthority())
+            );
+            boolean isSelf = false;
+            Object principal = auth.getPrincipal();
+            if (principal instanceof com.example.hr_management_backend.core.security.UserPrincipal up) {
+                isSelf = up.getEmployeeId() != null && up.getEmployeeId().equals(employee.getId());
+                if (!isSelf && up.getEmail() != null && employee.getEmail() != null) {
+                    isSelf = up.getEmail().trim().equalsIgnoreCase(employee.getEmail().trim());
+                }
+            } else if (auth.getName() != null && employee.getEmail() != null) {
+                isSelf = auth.getName().trim().equalsIgnoreCase(employee.getEmail().trim());
+            }
+            isPrivilegedOrSelf = hasPrivilege || isSelf;
+        }
+
+        if (!isPrivilegedOrSelf) {
+            dto.setAddress(null);
+            dto.setPhoneNumber(null);
+            dto.setDateOfBirth(null);
+            dto.setEmergencyContactName(null);
+            dto.setEmergencyContactPhone(null);
+            dto.setBiometricName(null);
+        }
+
+        return dto;
     }
 
     @Override

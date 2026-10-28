@@ -1,10 +1,7 @@
 package com.example.hr_management_backend.features.banners.controller;
 
 import com.example.hr_management_backend.core.security.UserPrincipal;
-import com.example.hr_management_backend.features.banners.dto.BannerDto;
-import com.example.hr_management_backend.features.banners.dto.BannerReactionSummaryDto;
-import com.example.hr_management_backend.features.banners.dto.CreateBannerRequest;
-import com.example.hr_management_backend.features.banners.dto.UpdateBannerRequest;
+import com.example.hr_management_backend.features.banners.dto.*;
 import com.example.hr_management_backend.features.banners.model.BannerReactionType;
 import com.example.hr_management_backend.features.banners.model.BannerType;
 import com.example.hr_management_backend.features.banners.model.CelebrationType;
@@ -73,6 +70,16 @@ public class BannerController {
     @GetMapping("/departments")
     public ResponseEntity<List<String>> getDepartments() {
         return ResponseEntity.ok(bannerService.getDistinctDepartments());
+    }
+
+    /**
+     * Returns active employees with upcoming birthdays or work anniversaries
+     * with tenure calculations and smart prefill suggestions.
+     */
+    @GetMapping("/milestone-employees")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN') or hasAuthority('BANNER_MANAGE')")
+    public ResponseEntity<List<MilestoneEmployeeDto>> getMilestoneEmployees() {
+        return ResponseEntity.ok(bannerService.getMilestoneEmployees());
     }
 
     /**

@@ -360,4 +360,133 @@ public class EnterpriseRbacTest {
         assertEquals("NONE", result.getSystemRole());
         assertTrue(result.getAuthorities().contains("PAYROLL_MANAGE"));
     }
+
+    @Test
+    @DisplayName("Employee PII Masking: Unprivileged callers cannot view private personal data")
+    void testEmployeePiiMaskingForUnprivilegedCaller() {
+        employee2.setAddress("123 Secret Lane, Metropolis");
+        employee2.setPhoneNumber("9876543210");
+        employee2.setEmergencyContactName("Parent");
+        employee2.setEmergencyContactPhone("9123456789");
+        employee2.setDateOfBirth(LocalDate.of(1995, 5, 20));
+        employeeRepository.save(employee2);
+
+        // Scenario A: Unauthenticated/Regular peer caller -> PII is masked
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        com.example.hr_management_backend.core.security.UserPrincipal.builder()
+                                .id(999L)
+                                .email("peer@company.com")
+                                .employeeId(employee1.getId())
+                                .authorities(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE")))
+                                .build(),
+                        null,
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE"))
+                )
+        );
+
+        EmployeeDetailDto maskedDto = employeeService.getEmployeeDetail(employee2.getId());
+        assertNull(maskedDto.getAddress(), "Peer should not see employee address");
+        assertNull(maskedDto.getPhoneNumber(), "Peer should not see employee phone number");
+        assertNull(maskedDto.getEmergencyContactName(), "Peer should not see emergency contact name");
+        assertNull(maskedDto.getEmergencyContactPhone(), "Peer should not see emergency contact phone");
+        assertNull(maskedDto.getDateOfBirth(), "Peer should not see date of birth");
+
+        // Scenario B: Employee accessing own profile -> PII is fully visible
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                        com.example.hr_management_backend.core.security.UserPrincipal.builder()
+                                .id(employee2.getId())
+                                .email(employee2.getEmail())
+                                .employeeId(employee2.getId())
+                                .authorities(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE")))
+                                .build(),
+                        null,
+                        List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE"))
+                )
+        );
+
+        EmployeeDetailDto selfDto = employeeService.getEmployeeDetail(employee2.getId());
+        assertEquals("123 Secret Lane, Metropolis", selfDto.getAddress());
+        assertEquals("9876543210", selfDto.getPhoneNumber());
+        assertEquals("Parent", selfDto.getEmergencyContactName());
+        assertEquals("9123456789", selfDto.getEmergencyContactPhone());
+        assertEquals(LocalDate.of(1995, 5, 20), selfDto.getDateOfBirth());
+    }
+
+    @Test
+    @DisplayName("Create employee: SUPER_ADMIN role assignment is strictly rejected")
+    void testCreateEmployee_SuperAdminRole_Rejected() {
+        var emp = com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("Hacker")
+                .lastName("Root")
+                .email("hacker.root@company.com")
+                .role("SUPER_ADMIN")
+                .build();
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> {
+            employeeService.createEmployee(emp);
+        });
+        assertTrue(ex.getMessage().contains("SUPER_ADMIN role cannot be assigned"));
+    }
+
+    @Test
+    @DisplayName("Create employee: ADMIN role sets systemRole to ADMIN")
+    void testCreateEmployee_AdminRole_SetsAdminSystemRole() {
+        var emp = com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .employeeCode("EMP-ADMIN-01")
+                .firstName("New")
+                .lastName("Admin")
+                .email("new.admin@company.com")
+                .role("ADMIN")
+                .build();
+
+        var created = employeeService.createEmployee(emp);
+        assertNotNull(created.getId());
+        assertEquals("ADMIN", created.getRole());
+        assertEquals("ADMIN", created.getSystemRole());
+
+        // Clean up
+        employeeRepository.delete(created);
+    }
+
+    @Test
+    @DisplayName("Assign manager: Regular EMPLOYEE cannot be assigned as manager and is not auto-elevated")
+    void testAssignManager_RegularEmployee_ThrowsIllegalArgumentException() {
+        // employee2 is a regular EMPLOYEE
+        employee2.setRole("EMPLOYEE");
+        employee2.setSystemRole("NONE");
+        employeeRepository.save(employee2);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> {
+            employeeService.assignManager(employee1.getId(), employee2.getId());
+        });
+        assertTrue(ex.getMessage().contains("Only employees with MANAGER, HR, or ADMIN roles can be assigned"));
+        // Verify employee2 was NOT mutated/elevated
+        var unchangedEmp2 = employeeRepository.findById(employee2.getId()).orElseThrow();
+        assertEquals("EMPLOYEE", unchangedEmp2.getRole());
+    }
+
+    @Test
+    @DisplayName("Assign manager: Self-assignment is rejected")
+    void testAssignManager_SelfAssignment_ThrowsIllegalArgumentException() {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> {
+            employeeService.assignManager(employee1.getId(), employee1.getId());
+        });
+        assertTrue(ex.getMessage().contains("cannot be assigned as their own manager"));
+    }
+
+    @Test
+    @DisplayName("Assign manager: MANAGER role is accepted and null unassigns")
+    void testAssignManager_ManagerRole_AcceptedAndUnassigned() {
+        employee2.setRole("MANAGER");
+        employeeRepository.save(employee2);
+
+        var summary = employeeService.assignManager(employee1.getId(), employee2.getId());
+        assertEquals(employee2.getId(), summary.getManagerId());
+
+        // Now unassign
+        var unassignedSummary = employeeService.assignManager(employee1.getId(), null);
+        assertNull(unassignedSummary.getManagerId());
+    }
 }

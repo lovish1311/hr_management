@@ -36,8 +36,12 @@ public class BannerServiceTest {
     @Autowired
     private com.example.hr_management_backend.features.banners.service.BannerLifecycleService bannerLifecycleService;
 
+    @Autowired
+    private com.example.hr_management_backend.features.notifications.repository.OutboxNotificationRepository outboxNotificationRepository;
+
     @BeforeEach
     void setUp() {
+        outboxNotificationRepository.deleteAll();
         bannerReactionRepository.deleteAll();
         bannerRepository.deleteAll();
     }
@@ -712,4 +716,158 @@ public class BannerServiceTest {
         assertFalse(bannerRepository.existsById(expiredCeleb.getId()));
         assertTrue(bannerRepository.existsById(liveCeleb.getId()));
     }
+
+    @Test
+    @DisplayName("Scheduled future banner enqueues custom push notification into outbox table")
+    void testCreateBanner_ScheduledFuturePostEnqueuedToOutboxWithCustomNotification() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime tomorrow = now.plusDays(1);
+
+        CreateBannerRequest request = CreateBannerRequest.builder()
+                .title("Future Hackathon Announcement")
+                .subtitle("Starting tomorrow in main auditorium")
+                .bannerType(com.example.hr_management_backend.features.banners.model.BannerType.NEWS)
+                .category(BannerCategory.ANNOUNCEMENT)
+                .startDate(tomorrow)
+                .expiryDate(tomorrow.plusDays(2))
+                .sendPushNotification(true)
+                .customNotificationTitle("🚀 Tomorrow: Annual Hackathon!")
+                .customNotificationBody("Doors open at 9 AM. Bring your laptops!")
+                .isActive(true)
+                .build();
+
+        BannerDto created = bannerService.createBanner(request, "admin@company.com");
+        assertNotNull(created.getId());
+
+        var outboxList = outboxNotificationRepository.findByBannerId(created.getId());
+        assertEquals(1, outboxList.size());
+
+        var outbox = outboxList.get(0);
+        assertEquals(com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING, outbox.getStatus());
+        assertEquals("🚀 Tomorrow: Annual Hackathon!", outbox.getTitle());
+        assertEquals("Doors open at 9 AM. Bring your laptops!", outbox.getBody());
+        assertEquals(tomorrow.truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+                outbox.getScheduledAt().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+    }
+
+    @Test
+    @DisplayName("Deleting or deactivating a banner cancels pending outbox notifications")
+    void testDeleteBanner_CancelsPendingOutboxNotifications() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime nextWeek = now.plusDays(7);
+
+        CreateBannerRequest request = CreateBannerRequest.builder()
+                .title("Next Week Gala")
+                .bannerType(com.example.hr_management_backend.features.banners.model.BannerType.NEWS)
+                .category(BannerCategory.OFFICE_EVENT)
+                .startDate(nextWeek)
+                .expiryDate(nextWeek.plusDays(1))
+                .sendPushNotification(true)
+                .isActive(true)
+                .build();
+
+        BannerDto created = bannerService.createBanner(request, "admin@company.com");
+        var outboxBefore = outboxNotificationRepository.findByBannerId(created.getId());
+        assertEquals(com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING, outboxBefore.get(0).getStatus());
+
+        bannerService.deleteBanner(created.getId(), "admin@company.com");
+
+        var outboxAfter = outboxNotificationRepository.findByBannerId(created.getId());
+        assertEquals(com.example.hr_management_backend.features.notifications.model.OutboxStatus.FAILED, outboxAfter.get(0).getStatus());
+        assertTrue(outboxAfter.get(0).getErrorMessage().contains("Cancelled"));
+    }
+
+    @Test
+    @DisplayName("Milestone employee detection calculates tenure and auto-generates prefill templates")
+    void testGetMilestoneEmployees_CalculatesUpcomingBirthdaysAndAnniversaries() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate tomorrow = today.plusDays(1);
+
+        var emp = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("TestAnniv")
+                .lastName("Specialist")
+                .email("anniv.test@company.com")
+                .department("Product")
+                .designation("Senior Analyst")
+                .status("ACTIVE")
+                .dateOfBirth(today.minusYears(28).plusDays(5)) // Birthday in 5 days
+                .joiningDate(tomorrow.minusYears(3)) // 3rd Work Anniversary tomorrow
+                .build());
+
+        var milestones = bannerService.getMilestoneEmployees();
+        assertFalse(milestones.isEmpty());
+
+        var match = milestones.stream().filter(m -> m.getId().equals(emp.getId())).findFirst();
+        assertTrue(match.isPresent());
+
+        var m = match.get();
+        assertEquals(3, m.getAnniversaryYears());
+        assertEquals(1, m.getUpcomingAnniversaryDays());
+        assertTrue(m.getMilestoneLabel().contains("3rd Work Anniversary (Tomorrow)"));
+        assertTrue(m.getSuggestedTitle().contains("3rd"));
+        assertTrue(m.getSuggestedNotificationTitle().contains("Tomorrow marks TestAnniv Specialist's 3rd Anniversary!"));
+
+        // Clean up
+        employeeRepository.delete(emp);
+    }
+
+    @Test
+    @DisplayName("Leap-year birth date (Feb 29) and joining date (Feb 29) do not throw DateTimeException in non-leap years")
+    void testGetMilestoneEmployees_LeapYearDobAndJoiningDate_DoesNotThrowDateTimeException() {
+        var leapEmp = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("LeapYear")
+                .lastName("Hero")
+                .email("leap.hero@company.com")
+                .department("Engineering")
+                .designation("Platform Engineer")
+                .status("ACTIVE")
+                .dateOfBirth(java.time.LocalDate.of(2000, 2, 29)) // Born on leap day
+                .joiningDate(java.time.LocalDate.of(2024, 2, 29)) // Joined on leap day
+                .build());
+
+        // Execution must complete gracefully without java.time.DateTimeException
+        assertDoesNotThrow(() -> {
+            var milestones = bannerService.getMilestoneEmployees();
+            assertNotNull(milestones);
+        });
+
+        // Clean up
+        employeeRepository.delete(leapEmp);
+    }
+
+    @Test
+    @DisplayName("Atomic outbox transition prevents duplicate claims across concurrent instances")
+    void testOutboxNotification_MultiInstanceAtomicTransition_PreventsDuplicateClaims() {
+        var notification = outboxNotificationRepository.save(
+                com.example.hr_management_backend.features.notifications.model.OutboxNotification.builder()
+                        .bannerId(999L)
+                        .title("Scheduled Event")
+                        .body("Event Body")
+                        .status(com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING)
+                        .scheduledAt(LocalDateTime.now().minusMinutes(1))
+                        .createdAt(LocalDateTime.now().minusMinutes(2))
+                        .retryCount(0)
+                        .build()
+        );
+
+        // Instance 1 claims the pending notification: succeeds (returns 1)
+        int claimedByInstance1 = outboxNotificationRepository.transitionStatus(
+                notification.getId(),
+                com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING,
+                com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING
+        );
+        assertEquals(1, claimedByInstance1);
+
+        // Instance 2 attempts to claim the same notification concurrently: fails (returns 0)
+        int claimedByInstance2 = outboxNotificationRepository.transitionStatus(
+                notification.getId(),
+                com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING,
+                com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING
+        );
+        assertEquals(0, claimedByInstance2);
+
+        // Clean up
+        outboxNotificationRepository.delete(notification);
+    }
 }
+

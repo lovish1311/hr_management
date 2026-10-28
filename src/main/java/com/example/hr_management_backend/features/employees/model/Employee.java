@@ -89,6 +89,12 @@ public class Employee {
 
     private String departmentCategory; // Engineering, Sales, Design, Marketing, General
 
+    @Column(name = "profile_picture_url", length = 500)
+    private String profilePictureUrl;
+
+    @Column(name = "profile_picture_public_id", length = 150)
+    private String profilePicturePublicId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "manager_id")
     private Employee manager; // Assigned manager or leave approver

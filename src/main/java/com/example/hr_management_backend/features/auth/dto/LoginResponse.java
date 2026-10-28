@@ -22,6 +22,9 @@ public class LoginResponse {
     private Long employeeId;
     private String designation;
     private String department;
+    private String profilePictureUrl;
+    private String name;
+    private String userName;
     @Builder.Default
     private java.util.List<String> authorities = new java.util.ArrayList<>();
 

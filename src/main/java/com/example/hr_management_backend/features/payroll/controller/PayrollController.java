@@ -172,6 +172,9 @@ public class PayrollController {
             if (!processingService.isRecordOwner(dto.getEmployeeId(), email)) {
                 throw new org.springframework.security.access.AccessDeniedException("Not authorized to view this payslip.");
             }
+            if (dto.getStatus() != com.example.hr_management_backend.features.payroll.model.PayrollStatus.PUBLISHED) {
+                throw new org.springframework.security.access.AccessDeniedException("Payslip is currently in draft status and has not been published.");
+            }
         }
         return ResponseEntity.ok(dto);
     }

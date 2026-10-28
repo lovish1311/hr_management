@@ -51,5 +51,11 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     @Query("SELECT DISTINCT e.department FROM Employee e WHERE e.department IS NOT NULL AND TRIM(e.department) <> '' ORDER BY e.department ASC")
     List<String> findDistinctDepartments();
+
+    @Query("SELECT e.id FROM Employee e WHERE UPPER(e.status) IN ('ACTIVE', 'PROBATION') AND (e.relievingDate IS NULL OR e.relievingDate > :today)")
+    List<Long> findActiveEmployeeIds(@Param("today") java.time.LocalDate today);
+
+    @Query("SELECT e.id FROM Employee e WHERE UPPER(e.status) IN ('ACTIVE', 'PROBATION') AND LOWER(e.department) = LOWER(:department) AND (e.relievingDate IS NULL OR e.relievingDate > :today)")
+    List<Long> findActiveEmployeeIdsByDepartment(@Param("department") String department, @Param("today") java.time.LocalDate today);
 }
 

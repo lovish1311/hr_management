@@ -31,58 +31,77 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         try {
             String jwt = parseJwt(request);
-            if (jwt != null && jwtUtils.validateJwtToken(jwt)) {
-                String username = jwtUtils.getUserNameFromJwtToken(jwt);
-                java.util.List<String> authStrings = jwtUtils.getAuthoritiesFromJwtToken(jwt);
+            if (jwt != null) {
+                io.jsonwebtoken.Claims claims;
+                try {
+                    claims = jwtUtils.parseAndValidateClaims(jwt);
+                } catch (Exception e) {
+                    claims = null;
+                }
 
-                java.util.List<org.springframework.security.core.GrantedAuthority> authorities;
-                UserPrincipal principal;
-
-                if (authStrings != null && !authStrings.isEmpty()) {
-                    // ZERO-QUERY FAST PATH: Direct in-memory authentication from cryptographically verified claims
-                    Long userId = jwtUtils.getClaimLong(jwt, "userId");
-                    Long employeeId = jwtUtils.getClaimLong(jwt, "employeeId");
-                    String role = jwtUtils.getClaimString(jwt, "role");
-                    String systemRole = jwtUtils.getClaimString(jwt, "systemRole");
-
-                    java.util.Set<String> resolvedAuths = new java.util.LinkedHashSet<>();
-                    for (String a : authStrings) {
-                        if (a != null && a.startsWith("ROLE_")) {
-                            resolvedAuths.add(a.trim());
-                        }
+                if (claims != null) {
+                    String username = claims.getSubject();
+                    Object authObj = claims.get("authorities");
+                    java.util.List<String> authStrings = null;
+                    if (authObj instanceof java.util.List<?> list) {
+                        authStrings = list.stream().map(Object::toString).toList();
                     }
 
-                    if (employeeId != null) {
-                        try {
-                            java.util.List<String> dynamicAuths = userDetailsService.getDynamicAuthorities(employeeId);
-                            if (dynamicAuths != null) {
-                                for (String da : dynamicAuths) {
-                                    if (da != null && !da.isBlank()) {
-                                        resolvedAuths.add(da.trim().toUpperCase());
+                    java.util.List<org.springframework.security.core.GrantedAuthority> authorities;
+                    UserPrincipal principal;
+
+                    if (authStrings != null && !authStrings.isEmpty()) {
+                        // ZERO-QUERY FAST PATH: Direct in-memory authentication from single verified claims payload
+                        Object uidVal = claims.get("userId");
+                        Long userId = uidVal instanceof Number n ? n.longValue() : (uidVal != null ? Long.parseLong(uidVal.toString()) : null);
+
+                        Object empIdVal = claims.get("employeeId");
+                        Long employeeId = empIdVal instanceof Number n ? n.longValue() : (empIdVal != null ? Long.parseLong(empIdVal.toString()) : null);
+
+                        Object roleVal = claims.get("role");
+                        String role = roleVal != null ? roleVal.toString() : null;
+
+                        Object sysRoleVal = claims.get("systemRole");
+                        String systemRole = sysRoleVal != null ? sysRoleVal.toString() : null;
+
+                        java.util.Set<String> resolvedAuths = new java.util.LinkedHashSet<>();
+                        for (String a : authStrings) {
+                            if (a != null && a.startsWith("ROLE_")) {
+                                resolvedAuths.add(a.trim());
+                            }
+                        }
+
+                        if (employeeId != null) {
+                            try {
+                                java.util.List<String> dynamicAuths = userDetailsService.getDynamicAuthorities(employeeId);
+                                if (dynamicAuths != null) {
+                                    for (String da : dynamicAuths) {
+                                        if (da != null && !da.isBlank()) {
+                                            resolvedAuths.add(da.trim().toUpperCase());
+                                        }
                                     }
                                 }
-                            }
-                        } catch (Exception ignored) {}
+                            } catch (Exception ignored) {}
+                        } else {
+                            resolvedAuths.addAll(authStrings);
+                        }
+
+                        authorities = resolvedAuths.stream()
+                                .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new)
+                                .collect(java.util.stream.Collectors.toList());
+
+                        principal = UserPrincipal.builder()
+                                .id(userId)
+                                .email(username)
+                                .password("")
+                                .employeeId(employeeId)
+                                .role(role != null ? role : "EMPLOYEE")
+                                .systemRole(systemRole != null ? systemRole : "NONE")
+                                .authorities(authorities)
+                                .accountStatus("ACTIVE")
+                                .isActivated(true)
+                                .build();
                     } else {
-                        resolvedAuths.addAll(authStrings);
-                    }
-
-                    authorities = resolvedAuths.stream()
-                            .map(org.springframework.security.core.authority.SimpleGrantedAuthority::new)
-                            .collect(java.util.stream.Collectors.toList());
-
-                    principal = UserPrincipal.builder()
-                            .id(userId)
-                            .email(username)
-                            .password("")
-                            .employeeId(employeeId)
-                            .role(role != null ? role : "EMPLOYEE")
-                            .systemRole(systemRole != null ? systemRole : "NONE")
-                            .authorities(authorities)
-                            .accountStatus("ACTIVE")
-                            .isActivated(true)
-                            .build();
-                } else {
                     // Fallback to DB for legacy tokens
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
                     authorities = new java.util.ArrayList<>(userDetails.getAuthorities());
@@ -99,15 +118,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
                 }
 
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(
-                                principal,
-                                null,
-                                authorities
-                        );
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(
+                                    principal,
+                                    null,
+                                    authorities
+                            );
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             }
         } catch (Exception e) {
             logger.error("Cannot set user authentication: {}", e);

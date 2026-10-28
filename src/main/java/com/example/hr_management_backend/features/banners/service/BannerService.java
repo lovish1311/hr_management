@@ -86,4 +86,10 @@ public interface BannerService {
      * Retrieves unique active corporate departments for banner targeting.
      */
     List<String> getDistinctDepartments();
+
+    /**
+     * Retrieves active employees with upcoming birthdays or work anniversaries
+     * within the current month / upcoming 14 days, along with smart prefill templates.
+     */
+    List<com.example.hr_management_backend.features.banners.dto.MilestoneEmployeeDto> getMilestoneEmployees();
 }

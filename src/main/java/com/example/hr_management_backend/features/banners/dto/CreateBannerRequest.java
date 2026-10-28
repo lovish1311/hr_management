@@ -59,4 +59,13 @@ public class CreateBannerRequest {
 
     @Builder.Default
     private Boolean isActive = true;
+
+    @Builder.Default
+    private Boolean sendPushNotification = true;
+
+    @Size(max = 150, message = "Custom notification title cannot exceed 150 characters")
+    private String customNotificationTitle;
+
+    @Size(max = 300, message = "Custom notification body cannot exceed 300 characters")
+    private String customNotificationBody;
 }

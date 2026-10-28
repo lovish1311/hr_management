@@ -3,14 +3,15 @@ package com.example.hr_management_backend.features.banners.service;
 import com.example.hr_management_backend.core.exception.ResourceNotFoundException;
 import com.example.hr_management_backend.features.banners.dto.BannerDto;
 import com.example.hr_management_backend.features.banners.dto.BannerReactionSummaryDto;
-import com.example.hr_management_backend.features.banners.dto.CreateBannerRequest;
-import com.example.hr_management_backend.features.banners.dto.UpdateBannerRequest;
+import com.example.hr_management_backend.features.banners.dto.*;
 import com.example.hr_management_backend.features.banners.model.*;
 import com.example.hr_management_backend.features.banners.repository.BannerReactionCountProjection;
 import com.example.hr_management_backend.features.banners.repository.BannerReactionRepository;
 import com.example.hr_management_backend.features.banners.repository.BannerRepository;
 import com.example.hr_management_backend.features.employees.model.Employee;
 import com.example.hr_management_backend.features.employees.repository.EmployeeRepository;
+import com.example.hr_management_backend.features.notifications.service.OutboxNotificationService;
+import com.example.hr_management_backend.features.notifications.service.PushNotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -41,7 +43,8 @@ public class BannerServiceImpl implements BannerService {
     private final BannerRepository bannerRepository;
     private final BannerReactionRepository bannerReactionRepository;
     private final EmployeeRepository employeeRepository;
-    private final com.example.hr_management_backend.features.notifications.service.PushNotificationService pushNotificationService;
+    private final PushNotificationService pushNotificationService;
+    private final OutboxNotificationService outboxNotificationService;
 
     @Lazy
     @Autowired
@@ -302,9 +305,9 @@ public class BannerServiceImpl implements BannerService {
         Banner saved = bannerRepository.saveAndFlush(banner);
         log.info("Banner created successfully: id={}, title='{}', type={}, actor={}", saved.getId(), saved.getTitle(), saved.getBannerType(), actorEmail);
 
-        // Dispatch dual-audience push notification asynchronously without blocking response
+        // Dispatch or schedule push notification asynchronously without blocking response
         try {
-            dispatchBannerPushNotification(saved);
+            dispatchBannerPushNotification(saved, request.getSendPushNotification(), request.getCustomNotificationTitle(), request.getCustomNotificationBody());
         } catch (Exception e) {
             log.error("[BannerServiceImpl] Push notification dispatch error for bannerId={}: {}", saved.getId(), e.getMessage());
         }
@@ -377,6 +380,15 @@ public class BannerServiceImpl implements BannerService {
 
         Banner saved = bannerRepository.saveAndFlush(banner);
         log.info("Banner updated successfully: id={}, title='{}', actor={}, version={}", saved.getId(), saved.getTitle(), actorEmail, saved.getVersion());
+
+        if (Boolean.TRUE.equals(request.getSendPushNotification())) {
+            try {
+                dispatchBannerPushNotification(saved, true, request.getCustomNotificationTitle(), request.getCustomNotificationBody());
+            } catch (Exception e) {
+                log.error("[BannerServiceImpl] Push notification update error for bannerId={}: {}", saved.getId(), e.getMessage());
+            }
+        }
+
         return mapToDtoBatch(List.of(saved), null).get(0);
     }
 
@@ -390,6 +402,7 @@ public class BannerServiceImpl implements BannerService {
         // Soft deactivation to preserve audit and historical records
         banner.setIsActive(false);
         bannerRepository.save(banner);
+        outboxNotificationService.cancelPendingForBanner(id);
         log.info("Banner soft-deactivated/deleted: id={}, actor={}", id, actorEmail);
     }
 
@@ -409,6 +422,9 @@ public class BannerServiceImpl implements BannerService {
 
         banner.setIsActive(newStatus);
         Banner saved = bannerRepository.save(banner);
+        if (!newStatus) {
+            outboxNotificationService.cancelPendingForBanner(id);
+        }
         log.info("Banner status toggled to {}: id={}, actor={}", newStatus, id, actorEmail);
         return mapToDtoBatch(List.of(saved), null).get(0);
     }
@@ -417,6 +433,120 @@ public class BannerServiceImpl implements BannerService {
     @Transactional(readOnly = true)
     public List<String> getDistinctDepartments() {
         return employeeRepository.findDistinctDepartments();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MilestoneEmployeeDto> getMilestoneEmployees() {
+        LocalDate today = LocalDate.now();
+        List<Employee> activeEmps = employeeRepository.findActiveEmployeesForMilestones(today);
+        List<MilestoneEmployeeDto> result = new ArrayList<>();
+
+        for (Employee emp : activeEmps) {
+            String fullName = emp.getFirstName() + (emp.getLastName() != null && !emp.getLastName().isBlank() ? " " + emp.getLastName().trim() : "");
+            boolean isBdayUpcoming = false;
+            boolean isAnnivUpcoming = false;
+            int bdayDays = -1;
+            int annivDays = -1;
+            int annivYears = 0;
+
+            // Birthday check: within current month or upcoming 14 days
+            if (emp.getDateOfBirth() != null) {
+                LocalDate bdayThisYear = safeWithYear(emp.getDateOfBirth(), today.getYear());
+                if (bdayThisYear.isBefore(today) && safeWithYear(emp.getDateOfBirth(), today.getYear() + 1).isBefore(today.plusDays(15))) {
+                    bdayThisYear = safeWithYear(emp.getDateOfBirth(), today.getYear() + 1);
+                }
+                long diff = java.time.temporal.ChronoUnit.DAYS.between(today, bdayThisYear);
+                if (diff >= 0 && diff <= 14) {
+                    isBdayUpcoming = true;
+                    bdayDays = (int) diff;
+                }
+            }
+
+            // Anniversary check: within current month or upcoming 14 days
+            if (emp.getJoiningDate() != null) {
+                LocalDate annivThisYear = safeWithYear(emp.getJoiningDate(), today.getYear());
+                if (annivThisYear.isBefore(today) && safeWithYear(emp.getJoiningDate(), today.getYear() + 1).isBefore(today.plusDays(15))) {
+                    annivThisYear = safeWithYear(emp.getJoiningDate(), today.getYear() + 1);
+                }
+                long diff = java.time.temporal.ChronoUnit.DAYS.between(today, annivThisYear);
+                if (diff >= 0 && diff <= 14) {
+                    isAnnivUpcoming = true;
+                    annivDays = (int) diff;
+                    annivYears = annivThisYear.getYear() - emp.getJoiningDate().getYear();
+                }
+            }
+
+            if (isBdayUpcoming || isAnnivUpcoming) {
+                String label;
+                String suggestedTitle;
+                String suggestedSub;
+                String notifTitle;
+                String notifBody;
+
+                if (isBdayUpcoming && (!isAnnivUpcoming || bdayDays <= annivDays)) {
+                    String timeLabel = bdayDays == 0 ? "Today" : (bdayDays == 1 ? "Tomorrow" : "in " + bdayDays + " days");
+                    label = fullName + " - Birthday (" + timeLabel + ")";
+                    suggestedTitle = "🎂 Happy Birthday, " + emp.getFirstName() + "!";
+                    suggestedSub = "Wishing " + emp.getFirstName() + " an extraordinary year filled with success and happiness!";
+                    notifTitle = "🎂 " + (bdayDays == 0 ? "Today is " : "Tomorrow is ") + fullName + "'s Birthday!";
+                    notifBody = "Drop your warmest wishes and celebrate together in Engage Hub! 🥳";
+                } else {
+                    String yearSuffix = getOrdinalSuffix(annivYears);
+                    String timeLabel = annivDays == 0 ? "Today" : (annivDays == 1 ? "Tomorrow" : "in " + annivDays + " days");
+                    label = fullName + " - " + annivYears + yearSuffix + " Work Anniversary (" + timeLabel + ")";
+                    suggestedTitle = "🌟 Celebrating " + emp.getFirstName() + "'s " + annivYears + yearSuffix + " Work Anniversary!";
+                    suggestedSub = "Honoring " + annivYears + " years of impactful contributions and leadership at our company!";
+                    notifTitle = "🌟 " + (annivDays == 0 ? "Today marks " : "Tomorrow marks ") + fullName + "'s " + annivYears + yearSuffix + " Anniversary!";
+                    notifBody = "Send your congratulations to " + emp.getFirstName() + " in Engage Hub! 🎉";
+                }
+
+                result.add(MilestoneEmployeeDto.builder()
+                        .id(emp.getId())
+                        .fullName(fullName)
+                        .email(emp.getEmail())
+                        .department(emp.getDepartment())
+                        .designation(emp.getDesignation())
+                        .dateOfBirth(emp.getDateOfBirth())
+                        .joiningDate(emp.getJoiningDate())
+                        .isBirthdayUpcoming(isBdayUpcoming)
+                        .isAnniversaryUpcoming(isAnnivUpcoming)
+                        .upcomingBirthdayDays(bdayDays >= 0 ? bdayDays : null)
+                        .upcomingAnniversaryDays(annivDays >= 0 ? annivDays : null)
+                        .anniversaryYears(annivYears > 0 ? annivYears : null)
+                        .milestoneLabel(label)
+                        .suggestedTitle(suggestedTitle)
+                        .suggestedSubtitle(suggestedSub)
+                        .suggestedNotificationTitle(notifTitle)
+                        .suggestedNotificationBody(notifBody)
+                        .build());
+            }
+        }
+
+        result.sort(Comparator.comparingInt(m -> Math.min(
+                m.getUpcomingBirthdayDays() != null ? m.getUpcomingBirthdayDays() : 999,
+                m.getUpcomingAnniversaryDays() != null ? m.getUpcomingAnniversaryDays() : 999
+        )));
+
+        return result;
+    }
+
+    private String getOrdinalSuffix(int number) {
+        if (number >= 11 && number <= 13) return "th";
+        return switch (number % 10) {
+            case 1 -> "st";
+            case 2 -> "nd";
+            case 3 -> "rd";
+            default -> "th";
+        };
+    }
+
+    private LocalDate safeWithYear(LocalDate date, int targetYear) {
+        if (date == null) return null;
+        if (date.getMonthValue() == 2 && date.getDayOfMonth() == 29 && !java.time.Year.isLeap(targetYear)) {
+            return LocalDate.of(targetYear, 2, 28);
+        }
+        return date.withYear(targetYear);
     }
 
     private void checkActiveBannerCap() {
@@ -609,16 +739,29 @@ public class BannerServiceImpl implements BannerService {
      * 1. Direct celebratory notification to target celebrant (if milestone)
      * 2. Call-to-action notification to team / department peers
      */
-    private void dispatchBannerPushNotification(Banner banner) {
+    /**
+     * Dispatches personalized push notifications:
+     * - If startDate is in the future (scheduled post), queues in outbox table with scheduledAt = banner.startDate.
+     * - If startDate is now/past (live post), immediately sends via pushNotificationService.
+     * - Supports custom notification title and body configured by the creator.
+     */
+    private void dispatchBannerPushNotification(Banner banner, Boolean sendPushNotification, String customTitle, String customBody) {
         if (banner == null || !Boolean.TRUE.equals(banner.getIsActive())) {
             return;
         }
+        if (Boolean.FALSE.equals(sendPushNotification)) {
+            log.info("[BannerServiceImpl] Push notification opted-out for bannerId={}", banner.getId());
+            return;
+        }
 
-        Map<String, String> data = Map.of(
-                "bannerId", String.valueOf(banner.getId()),
-                "bannerType", banner.getBannerType() != null ? banner.getBannerType().name() : "NEWS",
-                "click_action", "FLUTTER_NOTIFICATION_CLICK"
-        );
+        Map<String, String> data = new HashMap<>();
+        data.put("bannerId", String.valueOf(banner.getId()));
+        data.put("bannerType", banner.getBannerType() != null ? banner.getBannerType().name() : "NEWS");
+        data.put("click_action", "FLUTTER_NOTIFICATION_CLICK");
+        data.put("route", "/engage");
+
+        LocalDateTime now = LocalDateTime.now();
+        boolean isScheduledFuture = banner.getStartDate() != null && banner.getStartDate().isAfter(now);
 
         if (banner.getBannerType() == BannerType.CELEBRATION && banner.getTargetEmployeeId() != null) {
             Long celebrantId = banner.getTargetEmployeeId();
@@ -641,35 +784,72 @@ public class BannerServiceImpl implements BannerService {
                     ? "Thank you for being such an impactful part of our journey. Cheers to many more milestones together!"
                     : banner.getTitle();
 
-            pushNotificationService.sendToEmployee(celebrantId, celebrantTitle, celebrantBody, data);
+            // 2. Peer Broadcast Message (customizable title & body)
+            String peerTitle = (customTitle != null && !customTitle.isBlank())
+                    ? customTitle.trim()
+                    : (isBirthday
+                        ? "🎂 Today is " + celebrantName + "'s Birthday!"
+                        : isAnniversary
+                        ? "🌟 Celebrating " + celebrantName + "'s Work Anniversary!"
+                        : "🎉 Special Celebration for " + celebrantName + "!");
 
-            // 2. Peer Broadcast Message
-            String peerTitle = isBirthday
-                    ? "🎂 Today is " + celebrantName + "'s Birthday!"
-                    : isAnniversary
-                    ? "🌟 Celebrating " + celebrantName + "'s Work Anniversary!"
-                    : "🎉 Special Celebration for " + celebrantName + "!";
+            String peerBody = (customBody != null && !customBody.isBlank())
+                    ? customBody.trim()
+                    : "Drop your wishes and celebrate together in Engage Hub! 🥳";
 
-            String peerBody = "Drop your wishes and celebrate together in Engage Hub! 🥳";
+            if (isScheduledFuture) {
+                // Queue both for future delivery
+                outboxNotificationService.enqueueNotification(banner.getId(), celebrantId, null, celebrantTitle, celebrantBody, data, banner.getStartDate());
+                outboxNotificationService.enqueueNotification(banner.getId(), null, banner.getTargetDepartment(), peerTitle, peerBody, data, banner.getStartDate());
+                log.info("[BannerServiceImpl] Queued scheduled celebration push notifications for bannerId={} at {}", banner.getId(), banner.getStartDate());
+            } else {
+                // Immediate delivery (Option A)
+                pushNotificationService.sendToEmployee(celebrantId, celebrantTitle, celebrantBody, data);
+                LocalDate today = LocalDate.now();
+                List<Long> peerIds;
+                if (banner.getTargetDepartment() != null && !banner.getTargetDepartment().isBlank()) {
+                    peerIds = employeeRepository.findActiveEmployeeIdsByDepartment(banner.getTargetDepartment().trim(), today)
+                            .stream()
+                            .filter(id -> !id.equals(celebrantId))
+                            .toList();
+                } else {
+                    peerIds = employeeRepository.findActiveEmployeeIds(today)
+                            .stream()
+                            .filter(id -> !id.equals(celebrantId))
+                            .toList();
+                }
 
-            // If target department is specified, broadcast to department; otherwise broadcast to all peers
-            List<Employee> allEmployees = employeeRepository.findAll();
-            List<Long> peerIds = allEmployees.stream()
-                    .map(Employee::getId)
-                    .filter(id -> !id.equals(celebrantId))
-                    .toList();
-
-            if (!peerIds.isEmpty()) {
-                pushNotificationService.sendToEmployees(peerIds, peerTitle, peerBody, data);
+                if (!peerIds.isEmpty()) {
+                    pushNotificationService.sendToEmployees(peerIds, peerTitle, peerBody, data);
+                }
+                log.info("[BannerServiceImpl] Sent immediate celebration push notifications for bannerId={}", banner.getId());
             }
         } else {
             // News / Company Announcement Broadcast
-            String title = "📢 " + banner.getTitle();
-            String body = (banner.getSubtitle() != null && !banner.getSubtitle().isBlank())
-                    ? banner.getSubtitle()
-                    : "Check out the latest company announcement in Engage Hub!";
+            String title = (customTitle != null && !customTitle.isBlank())
+                    ? customTitle.trim()
+                    : ("📢 " + banner.getTitle());
 
-            pushNotificationService.broadcastToAll(title, body, data);
+            String body = (customBody != null && !customBody.isBlank())
+                    ? customBody.trim()
+                    : ((banner.getSubtitle() != null && !banner.getSubtitle().isBlank())
+                        ? banner.getSubtitle()
+                        : "Check out the latest company announcement in Engage Hub!");
+
+            if (isScheduledFuture) {
+                outboxNotificationService.enqueueNotification(banner.getId(), null, banner.getTargetDepartment(), title, body, data, banner.getStartDate());
+                log.info("[BannerServiceImpl] Queued scheduled announcement push notification for bannerId={} at {}", banner.getId(), banner.getStartDate());
+            } else {
+                if (banner.getTargetDepartment() != null && !banner.getTargetDepartment().isBlank()) {
+                    List<Long> empIds = employeeRepository.findActiveEmployeeIdsByDepartment(banner.getTargetDepartment().trim(), LocalDate.now());
+                    if (!empIds.isEmpty()) {
+                        pushNotificationService.sendToEmployees(empIds, title, body, data);
+                    }
+                } else {
+                    pushNotificationService.broadcastToAll(title, body, data);
+                }
+                log.info("[BannerServiceImpl] Sent immediate announcement push notification for bannerId={}", banner.getId());
+            }
         }
     }
 }

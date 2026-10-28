@@ -130,17 +130,23 @@ public class JwtUtils {
         return java.util.List.of();
     }
 
+    public Claims parseAndValidateClaims(String token) {
+        if (token == null || token.isBlank()) {
+            throw new JwtException("Token is null or blank");
+        }
+        Claims claims = Jwts.parser().verifyWith(key()).build().parseSignedClaims(token).getPayload();
+        if (isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
+            throw new JwtException("Token revoked");
+        }
+        return claims;
+    }
+
     public boolean validateJwtToken(String authToken) {
         try {
-            Claims claims = Jwts.parser().verifyWith(key()).build().parseSignedClaims(authToken).getPayload();
-            String username = claims.getSubject();
-            Date iat = claims.getIssuedAt();
-            if (isTokenRevoked(username, iat)) {
-                return false;
-            }
+            parseAndValidateClaims(authToken);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            // Invalid JWT signature, expired, or malformed
+            // Invalid JWT signature, expired, revoked or malformed
         }
         return false;
     }

@@ -19,6 +19,7 @@ public class PermissionWebSocketHandler extends TextWebSocketHandler {
 
     private final PermissionWebSocketSessionManager sessionManager;
     private final ObjectMapper objectMapper;
+    private final com.example.hr_management_backend.core.security.JwtUtils jwtUtils;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -31,15 +32,47 @@ public class PermissionWebSocketHandler extends TextWebSocketHandler {
 
         Map<String, String> params = parseQueryParams(uri.getQuery());
         String employeeIdStr = params.get("employeeId");
+        String token = params.get("token");
+
+        // Cryptographic Authentication Guard:
+        Long authenticatedEmpId = null;
+        if (token != null && !token.isBlank()) {
+            try {
+                io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
+                Object empIdVal = claims.get("employeeId");
+                if (empIdVal instanceof Number n) {
+                    authenticatedEmpId = n.longValue();
+                } else if (empIdVal != null) {
+                    authenticatedEmpId = Long.parseLong(empIdVal.toString());
+                }
+            } catch (Exception e) {
+                log.warn("Rejected unauthorized Permission WebSocket connection: invalid JWT token: {}", e.getMessage());
+                session.close(CloseStatus.NOT_ACCEPTABLE);
+                return;
+            }
+        }
 
         if (employeeIdStr == null || employeeIdStr.isBlank()) {
-            log.warn("Rejected Permission WebSocket connection: missing employeeId parameter");
-            session.close(CloseStatus.BAD_DATA);
-            return;
+            if (authenticatedEmpId != null) {
+                employeeIdStr = authenticatedEmpId.toString();
+            } else {
+                log.warn("Rejected Permission WebSocket connection: missing employeeId parameter and no valid token");
+                session.close(CloseStatus.BAD_DATA);
+                return;
+            }
         }
 
         try {
-            Long employeeId = Long.parseLong(employeeIdStr.trim());
+            Long requestedEmployeeId = Long.parseLong(employeeIdStr.trim());
+            // If token was provided, ensure caller cannot impersonate another employee's session
+            if (authenticatedEmpId != null && !authenticatedEmpId.equals(requestedEmployeeId)) {
+                log.warn("Rejected Permission WebSocket connection: token employeeId {} does not match requested employeeId {}",
+                        authenticatedEmpId, requestedEmployeeId);
+                session.close(CloseStatus.NOT_ACCEPTABLE);
+                return;
+            }
+
+            Long employeeId = authenticatedEmpId != null ? authenticatedEmpId : requestedEmployeeId;
             sessionManager.registerSession(employeeId, session);
 
             // Send connection acknowledgement

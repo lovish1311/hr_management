@@ -47,6 +47,7 @@ public class EmployeeDetailDto {
     private Boolean isActivated;
     private String accountStatus;
     private String accountStatusFormatted;
+    private String profilePictureUrl;
     @Builder.Default
     private java.util.List<String> authorities = new java.util.ArrayList<>();
 }

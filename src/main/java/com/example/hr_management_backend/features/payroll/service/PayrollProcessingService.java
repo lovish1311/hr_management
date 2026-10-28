@@ -384,28 +384,47 @@ public class PayrollProcessingService {
         int daysInMonth = ym.lengthOfMonth();
 
         List<Employee> employees = employeeRepository.findAll();
-        List<PayrollRecordDto> calculated = new ArrayList<>();
+        if (employees.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // ── BATCH PREFETCH (O(1) DATABASE ROUNDTRIPS) ─────────────────────────
+        List<MonthlyPayrollInput> inputs = monthlyPayrollInputRepository
+                .findByPayrollMonthIgnoreCaseAndPayrollYear(month, year);
+        Map<Long, MonthlyPayrollInput> inputMap = inputs.stream()
+                .collect(Collectors.toMap(MonthlyPayrollInput::getEmployeeId, i -> i, (a, b) -> a));
+
+        List<SalaryStructure> activeStructures = salaryStructureRepository.findByIsActiveTrue();
+        Map<Long, SalaryStructure> structureMap = activeStructures.stream()
+                .collect(Collectors.toMap(SalaryStructure::getEmployeeId, s -> s, (a, b) -> a));
+
+        List<PayrollRecord> existingRecords = payrollRecordRepository
+                .findByPayrollMonthIgnoreCaseAndPayrollYear(month, year);
+        Map<Long, PayrollRecord> existingRecordMap = existingRecords.stream()
+                .collect(Collectors.toMap(PayrollRecord::getEmployeeId, r -> r, (a, b) -> a));
+
+        List<PayrollRecord> recordsToPersist = new ArrayList<>(employees.size());
+        LocalDateTime now = LocalDateTime.now();
 
         for (Employee emp : employees) {
-            MonthlyPayrollInput input = monthlyPayrollInputRepository
-                    .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                    .orElseGet(() -> MonthlyPayrollInput.builder()
-                            .employeeId(emp.getId())
-                            .payrollMonth(month)
-                            .payrollYear(year)
-                            .lopDays(0.0)
-                            .overtimeHours(0.0)
-                            .adHocBonus(BigDecimal.ZERO)
-                            .adHocDeduction(BigDecimal.ZERO)
-                            .isLocked(false)
-                            .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
-                            .build());
+            MonthlyPayrollInput input = inputMap.get(emp.getId());
+            if (input == null) {
+                input = MonthlyPayrollInput.builder()
+                        .employeeId(emp.getId())
+                        .payrollMonth(month)
+                        .payrollYear(year)
+                        .lopDays(0.0)
+                        .overtimeHours(0.0)
+                        .adHocBonus(BigDecimal.ZERO)
+                        .adHocDeduction(BigDecimal.ZERO)
+                        .isLocked(false)
+                        .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
+                        .build();
+            }
 
             // Payroll Exemption handling: exempt records have zero payout and do not export to bank files
             if (Boolean.TRUE.equals(input.getIsExempt()) || Boolean.TRUE.equals(emp.getIsPayrollExempt())) {
-                PayrollRecord exemptRecord = payrollRecordRepository
-                        .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                        .orElseGet(PayrollRecord::new);
+                PayrollRecord exemptRecord = existingRecordMap.getOrDefault(emp.getId(), new PayrollRecord());
 
                 exemptRecord.setEmployeeId(emp.getId());
                 exemptRecord.setEmployeeName(emp.getFirstName() + " " + emp.getLastName());
@@ -438,25 +457,30 @@ public class PayrollProcessingService {
                 exemptRecord.setTotalDeductions(BigDecimal.ZERO);
                 exemptRecord.setNetPay(BigDecimal.ZERO);
                 exemptRecord.setStatus(PayrollStatus.EXEMPT);
-                exemptRecord.setProcessedAt(LocalDateTime.now());
+                exemptRecord.setProcessedAt(now);
 
-                PayrollRecord saved = payrollRecordRepository.save(exemptRecord);
-                calculated.add(mapToPayrollRecordDto(saved));
+                recordsToPersist.add(exemptRecord);
                 continue;
             }
 
-            SalaryStructure structure = salaryStructureRepository.findByEmployeeIdAndIsActiveTrue(emp.getId())
-                    .orElseGet(() -> createDefaultStructureEntity(emp));
+            SalaryStructure structure = structureMap.get(emp.getId());
+            if (structure == null) {
+                structure = createDefaultStructureEntity(emp);
+            }
 
             PayrollRecord record = calculatePayrollRecord(emp, structure, input, daysInMonth, month, year);
             record.setStatus(PayrollStatus.DRAFT);
-            record.setProcessedAt(LocalDateTime.now());
+            record.setProcessedAt(now);
 
-            PayrollRecord saved = payrollRecordRepository.save(record);
-            calculated.add(mapToPayrollRecordDto(saved));
+            recordsToPersist.add(record);
         }
 
-        log.info("Batch payroll calculated for {} {} across {} employees.", month, year, calculated.size());
+        List<PayrollRecord> savedRecords = payrollRecordRepository.saveAll(recordsToPersist);
+        List<PayrollRecordDto> calculated = savedRecords.stream()
+                .map(this::mapToPayrollRecordDto)
+                .toList();
+
+        log.info("Batch payroll calculated for {} {} across {} employees in bulk.", month, year, calculated.size());
         return calculated;
     }
 
