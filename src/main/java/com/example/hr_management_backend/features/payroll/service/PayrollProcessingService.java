@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.time.Month;
 import java.time.YearMonth;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -189,15 +190,17 @@ public class PayrollProcessingService {
         List<Employee> employees = employeeRepository.findAll();
         List<MonthlyPayrollInputDto> result = new ArrayList<>();
 
+        Map<Long, BigDecimal> activeStructureGrossMap = salaryStructureRepository.findByIsActiveTrue().stream()
+                .filter(s -> s.getEmployeeId() != null && s.getTotalFixedGross() != null)
+                .collect(Collectors.toMap(SalaryStructure::getEmployeeId, SalaryStructure::getTotalFixedGross, (a, b) -> a));
+
         for (Employee emp : employees) {
             MonthlyPayrollInput input = inputMap.get(emp.getId());
             if (input != null) {
                 result.add(mapToMonthlyPayrollInputDto(input, emp));
             } else {
-                // Return unlocked zero-state for review
-                BigDecimal fixedGross = salaryStructureRepository.findByEmployeeIdAndIsActiveTrue(emp.getId())
-                        .map(SalaryStructure::getTotalFixedGross)
-                        .orElse(BigDecimal.valueOf(40000.0));
+                // Return unlocked zero-state for review with O(1) in-memory fixedGross lookup
+                BigDecimal fixedGross = activeStructureGrossMap.getOrDefault(emp.getId(), BigDecimal.valueOf(40000.0));
 
                 result.add(MonthlyPayrollInputDto.builder()
                         .employeeId(emp.getId())
@@ -231,6 +234,8 @@ public class PayrollProcessingService {
         LocalDate end = ym.atEndOfMonth();
 
         List<Employee> employees = employeeRepository.findAll();
+        Map<Long, Employee> empMap = employees.stream()
+                .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
         List<MonthlyPayrollInputDto> updated = new ArrayList<>();
 
         // Fetch company general holidays once for the cycle
@@ -238,29 +243,50 @@ public class PayrollProcessingService {
                 .map(Holiday::getDate)
                 .collect(Collectors.toSet());
 
+        // Batch pre-fetch all monthly inputs, approved leaves, attendances, and pending arrears (O(1) memory lookup)
+        List<MonthlyPayrollInput> existingInputs = monthlyPayrollInputRepository.findByPayrollMonthIgnoreCaseAndPayrollYear(month, year);
+        Map<Long, MonthlyPayrollInput> existingInputMap = existingInputs.stream()
+                .collect(Collectors.toMap(MonthlyPayrollInput::getEmployeeId, Function.identity(), (a, b) -> a));
+
+        List<LeaveRequest> allApprovedLeaves = leaveRequestRepository.findAllApprovedLeavesInRange(start, end);
+        Map<Long, List<LeaveRequest>> leavesByEmp = allApprovedLeaves.stream()
+                .collect(Collectors.groupingBy(LeaveRequest::getEmployeeId));
+
+        List<Attendance> allAttendances = attendanceRepository.findByDateBetween(start, end);
+        Map<Long, Map<LocalDate, Attendance>> attendanceByEmpAndDate = allAttendances.stream()
+                .filter(a -> a.getEmployeeId() != null && a.getDate() != null)
+                .collect(Collectors.groupingBy(
+                        Attendance::getEmployeeId,
+                        Collectors.toMap(Attendance::getDate, Function.identity(), (a1, a2) -> a1)
+                ));
+
+        Map<Long, BigDecimal> pendingArrearsByEmp = arrearsService.getPendingArrearsTotalsByEmployee(month, year);
+        List<MonthlyPayrollInput> inputsToSave = new ArrayList<>();
+
         for (Employee emp : employees) {
-            MonthlyPayrollInput input = monthlyPayrollInputRepository
-                    .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                    .orElseGet(() -> MonthlyPayrollInput.builder()
-                            .employeeId(emp.getId())
-                            .payrollMonth(month)
-                            .payrollYear(year)
-                            .isLocked(false)
-                            .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
-                            .build());
+            MonthlyPayrollInput input = existingInputMap.get(emp.getId());
+            if (input == null) {
+                input = MonthlyPayrollInput.builder()
+                        .employeeId(emp.getId())
+                        .payrollMonth(month)
+                        .payrollYear(year)
+                        .isLocked(false)
+                        .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
+                        .build();
+            }
 
             if (Boolean.TRUE.equals(input.getIsLocked())) {
                 continue; // Do not overwrite if HR previously locked this month
             }
 
+            BigDecimal pendingArrears = pendingArrearsByEmp.getOrDefault(emp.getId(), BigDecimal.ZERO);
+
             // Exemption check 1: If employee attendance tracking is disabled, 0 LOP
             if (Boolean.FALSE.equals(emp.getIsAttendanceTracked())) {
                 input.setLopDays(0.0);
                 input.setNotes("Employee attendance tracking is EXEMPT");
-                BigDecimal pendingArrears = arrearsService.calculatePendingArrearsTotalForEmployee(emp.getId(), month, year);
-                input.setArrearsAmount(pendingArrears != null ? pendingArrears : BigDecimal.ZERO);
-                MonthlyPayrollInput saved = monthlyPayrollInputRepository.save(input);
-                updated.add(mapToMonthlyPayrollInputDto(saved, emp));
+                input.setArrearsAmount(pendingArrears);
+                inputsToSave.add(input);
                 continue;
             }
 
@@ -271,10 +297,8 @@ public class PayrollProcessingService {
                     ? emp.getJoiningDate()
                     : start;
 
-            List<LeaveRequest> leaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(emp.getId(), start, end);
-            List<Attendance> attendances = attendanceRepository.findByEmployeeIdAndDateBetween(emp.getId(), start, end);
-            Map<LocalDate, Attendance> attendanceMap = attendances.stream()
-                    .collect(Collectors.toMap(Attendance::getDate, a -> a, (a1, a2) -> a1));
+            List<LeaveRequest> leaves = leavesByEmp.getOrDefault(emp.getId(), Collections.emptyList());
+            Map<LocalDate, Attendance> attendanceMap = attendanceByEmpAndDate.getOrDefault(emp.getId(), Collections.emptyMap());
 
             double totalLopDays = 0.0;
             int missingSheetDays = 0;
@@ -322,9 +346,7 @@ public class PayrollProcessingService {
             if (input.getOvertimeHours() == null) input.setOvertimeHours(0.0);
             if (input.getAdHocBonus() == null) input.setAdHocBonus(BigDecimal.ZERO);
             if (input.getAdHocDeduction() == null) input.setAdHocDeduction(BigDecimal.ZERO);
-
-            BigDecimal pendingArrears = arrearsService.calculatePendingArrearsTotalForEmployee(emp.getId(), month, year);
-            input.setArrearsAmount(pendingArrears != null ? pendingArrears : BigDecimal.ZERO);
+            input.setArrearsAmount(pendingArrears);
 
             if (missingSheetDays > 0) {
                 input.setNotes("Synced: " + totalLopDays + " LOP days (including " + missingSheetDays + " missing biometric sheet days)");
@@ -332,8 +354,15 @@ public class PayrollProcessingService {
                 input.setNotes("Auto-synced from attendance logs on " + today);
             }
 
-            MonthlyPayrollInput saved = monthlyPayrollInputRepository.save(input);
-            updated.add(mapToMonthlyPayrollInputDto(saved, emp));
+            inputsToSave.add(input);
+        }
+
+        List<MonthlyPayrollInput> savedInputs = monthlyPayrollInputRepository.saveAll(inputsToSave);
+        for (MonthlyPayrollInput saved : savedInputs) {
+            Employee emp = empMap.get(saved.getEmployeeId());
+            if (emp != null) {
+                updated.add(mapToMonthlyPayrollInputDto(saved, emp));
+            }
         }
 
         log.info("Synced attendance with biometric gap policy for {} {} across {} employees.", month, year, updated.size());

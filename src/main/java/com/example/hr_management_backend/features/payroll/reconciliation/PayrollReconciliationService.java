@@ -50,6 +50,9 @@ public class PayrollReconciliationService {
         allEmpIds.addAll(curMap.keySet());
         allEmpIds.addAll(prevMap.keySet());
 
+        Map<Long, Employee> empMap = employeeRepository.findAllById(allEmpIds).stream()
+                .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
+
         List<EmployeePayrollVarianceDto> variances = new ArrayList<>();
 
         BigDecimal curGrossSum = BigDecimal.ZERO;
@@ -67,10 +70,10 @@ public class PayrollReconciliationService {
             PayrollRecord cur = curMap.get(empId);
             PayrollRecord prev = prevMap.get(empId);
 
-            Employee emp = employeeRepository.findById(empId).orElse(null);
-            String name = cur != null ? cur.getEmployeeName() : (prev != null ? prev.getEmployeeName() : "Employee #" + empId);
-            String code = cur != null ? cur.getEmployeeCode() : (prev != null ? prev.getEmployeeCode() : "");
-            String dept = cur != null ? cur.getDepartment() : (prev != null ? prev.getDepartment() : "");
+            Employee emp = empMap.get(empId);
+            String name = cur != null ? cur.getEmployeeName() : (prev != null ? prev.getEmployeeName() : (emp != null ? emp.getFirstName() + " " + emp.getLastName() : "Employee #" + empId));
+            String code = cur != null ? cur.getEmployeeCode() : (prev != null ? prev.getEmployeeCode() : (emp != null ? emp.getEmployeeCode() : ""));
+            String dept = cur != null ? cur.getDepartment() : (prev != null ? prev.getDepartment() : (emp != null ? emp.getDepartment() : ""));
 
             BigDecimal cGross = cur != null && cur.getTotalGrossPay() != null ? cur.getTotalGrossPay() : BigDecimal.ZERO;
             BigDecimal pGross = prev != null && prev.getTotalGrossPay() != null ? prev.getTotalGrossPay() : BigDecimal.ZERO;
@@ -80,8 +83,9 @@ public class PayrollReconciliationService {
             Double cLop = cur != null && cur.getLopDays() != null ? cur.getLopDays() : 0.0;
             Double pLop = prev != null && prev.getLopDays() != null ? prev.getLopDays() : 0.0;
 
-            BigDecimal arrears = cur != null && cur.getAdHocBonus() != null ? cur.getAdHocBonus() : BigDecimal.ZERO; // or arrears column
+            BigDecimal arrears = cur != null && cur.getArrearsAmount() != null ? cur.getArrearsAmount() : BigDecimal.ZERO;
             BigDecimal bonus = cur != null && cur.getAdHocBonus() != null ? cur.getAdHocBonus() : BigDecimal.ZERO;
+            BigDecimal tds = cur != null && cur.getCalculatedTds() != null ? cur.getCalculatedTds() : BigDecimal.ZERO;
 
             curGrossSum = curGrossSum.add(cGross);
             prevGrossSum = prevGrossSum.add(pGross);
@@ -92,6 +96,8 @@ public class PayrollReconciliationService {
                 if (cur.getCalculatedPf() != null) pfSum = pfSum.add(cur.getCalculatedPf());
                 if (cur.getCalculatedEsi() != null) esiSum = esiSum.add(cur.getCalculatedEsi());
                 if (cur.getCalculatedPt() != null) ptSum = ptSum.add(cur.getCalculatedPt());
+                if (cur.getCalculatedTds() != null) tdsSum = tdsSum.add(cur.getCalculatedTds());
+                if (cur.getArrearsAmount() != null) arrearsSum = arrearsSum.add(cur.getArrearsAmount());
             }
 
             VarianceTag tag;
@@ -138,9 +144,9 @@ public class PayrollReconciliationService {
                     .netDifference(netDiff)
                     .previousLopDays(pLop)
                     .currentLopDays(cLop)
-                    .arrearsAmount(BigDecimal.ZERO)
+                    .arrearsAmount(arrears)
                     .adHocBonus(bonus)
-                    .calculatedTds(BigDecimal.ZERO)
+                    .calculatedTds(tds)
                     .varianceTag(tag)
                     .varianceReason(reason)
                     .build());

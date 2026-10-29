@@ -22,6 +22,22 @@ public class EmployeeSummaryDto {
     private String systemRole;
     private String status;
     private String statusFormatted;
+
+    // --- Lifecycle State Machine Fields ---
+    private Boolean isProbation;
+    private java.time.LocalDate probationStartDate;
+    private Integer probationDurationMonths;
+    private java.time.LocalDate probationEndDate;
+    private Boolean isProbationActive;
+    private Boolean isProbationOverdue;
+
+    private Boolean isNoticePeriod;
+    private java.time.LocalDate noticeStartDate;
+    private Integer noticeDurationDays;
+    private java.time.LocalDate noticeEndDate;
+    private Boolean isNoticePeriodActive;
+    private Boolean isNoticePeriodOverdue;
+
     private String phoneNumber;
     private java.time.LocalDate joiningDate;
     private Boolean isAttendanceTracked;

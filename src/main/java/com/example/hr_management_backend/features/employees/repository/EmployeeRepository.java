@@ -57,5 +57,30 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     @Query("SELECT e.id FROM Employee e WHERE UPPER(e.status) IN ('ACTIVE', 'PROBATION') AND LOWER(e.department) = LOWER(:department) AND (e.relievingDate IS NULL OR e.relievingDate > :today)")
     List<Long> findActiveEmployeeIdsByDepartment(@Param("department") String department, @Param("today") java.time.LocalDate today);
+
+    // --- Lifecycle State Machine Queries ---
+    long countByManagerId(Long managerId);
+
+    List<Employee> findByManagerId(Long managerId);
+
+    @Query("SELECT e FROM Employee e WHERE (e.isProbation = true OR UPPER(e.status) = 'PROBATION') " +
+           "AND e.probationEndDate IS NOT NULL AND e.probationEndDate < :today " +
+           "AND UPPER(e.status) NOT IN ('TERMINATED', 'INACTIVE')")
+    List<Employee> findOverdueProbations(@Param("today") java.time.LocalDate today);
+
+    @Query("SELECT e FROM Employee e WHERE (e.isNoticePeriod = true OR UPPER(e.status) IN ('NOTICE', 'NOTICE_PERIOD')) " +
+           "AND e.noticeEndDate IS NOT NULL AND e.noticeEndDate < :today " +
+           "AND UPPER(e.status) NOT IN ('TERMINATED', 'INACTIVE')")
+    List<Employee> findOverdueNoticePeriods(@Param("today") java.time.LocalDate today);
+
+    @Query("SELECT e FROM Employee e WHERE (e.isProbation = true OR UPPER(e.status) = 'PROBATION') " +
+           "AND e.probationEndDate BETWEEN :today AND :windowEnd " +
+           "AND UPPER(e.status) NOT IN ('TERMINATED', 'INACTIVE')")
+    List<Employee> findProbationsEndingSoon(@Param("today") java.time.LocalDate today, @Param("windowEnd") java.time.LocalDate windowEnd);
+
+    @Query("SELECT e FROM Employee e WHERE (e.isNoticePeriod = true OR UPPER(e.status) IN ('NOTICE', 'NOTICE_PERIOD')) " +
+           "AND e.noticeEndDate BETWEEN :today AND :windowEnd " +
+           "AND UPPER(e.status) NOT IN ('TERMINATED', 'INACTIVE')")
+    List<Employee> findNoticeEndingSoon(@Param("today") java.time.LocalDate today, @Param("windowEnd") java.time.LocalDate windowEnd);
 }
 

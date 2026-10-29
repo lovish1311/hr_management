@@ -221,6 +221,43 @@ public class EmployeeServiceImpl implements EmployeeService {
                 }
             });
         }
+
+        // Re-hire reset safeguard: if re-activating a previously terminated employee, wipe old notice/exit dates
+        if (("TERMINATED".equalsIgnoreCase(employee.getStatus()) || "INACTIVE".equalsIgnoreCase(employee.getStatus()))
+                && "ACTIVE".equalsIgnoreCase(employeeDetails.getStatus())) {
+            employee.setRelievingDate(null);
+            employee.setNoticeStartDate(null);
+            employee.setNoticeEndDate(null);
+            employee.setIsNoticePeriod(false);
+            log.info("[Employee Update] Re-hire reset: Cleared historical notice/relieving dates for re-activated employee {}", employee.getId());
+        }
+
+        if (employeeDetails.getIsProbation() != null) {
+            employee.setIsProbation(employeeDetails.getIsProbation());
+        }
+        if (employeeDetails.getProbationStartDate() != null) {
+            employee.setProbationStartDate(employeeDetails.getProbationStartDate());
+        }
+        if (employeeDetails.getProbationDurationMonths() != null) {
+            employee.setProbationDurationMonths(employeeDetails.getProbationDurationMonths());
+        }
+        if (employeeDetails.getProbationEndDate() != null) {
+            employee.setProbationEndDate(employeeDetails.getProbationEndDate());
+        }
+
+        if (employeeDetails.getIsNoticePeriod() != null) {
+            employee.setIsNoticePeriod(employeeDetails.getIsNoticePeriod());
+        }
+        if (employeeDetails.getNoticeStartDate() != null) {
+            employee.setNoticeStartDate(employeeDetails.getNoticeStartDate());
+        }
+        if (employeeDetails.getNoticeDurationDays() != null) {
+            employee.setNoticeDurationDays(employeeDetails.getNoticeDurationDays());
+        }
+        if (employeeDetails.getNoticeEndDate() != null) {
+            employee.setNoticeEndDate(employeeDetails.getNoticeEndDate());
+        }
+
         employee.setBiometricName(employeeDetails.getBiometricName());
         employee.setLateArrivalAllowedUntil(employeeDetails.getLateArrivalAllowedUntil());
         employee.setEarlyOutAllowedAfter(employeeDetails.getEarlyOutAllowedAfter());
@@ -438,6 +475,8 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
 
         String todayStatus = computeTodayStatus(employee);
+        LocalDate today = LocalDate.now();
+
         return EmployeeSummaryDto.builder()
                 .id(employee.getId())
                 .employeeCode(employee.getEmployeeCode())
@@ -451,6 +490,18 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .systemRole(employee.getSystemRole())
                 .status(employee.getStatus())
                 .statusFormatted(TextFormatter.formatStatus(employee.getStatus()))
+                .isProbation(employee.getIsProbation())
+                .probationStartDate(employee.getProbationStartDate())
+                .probationDurationMonths(employee.getProbationDurationMonths())
+                .probationEndDate(employee.getProbationEndDate())
+                .isProbationActive(employee.isProbationActive(today))
+                .isProbationOverdue(employee.isProbationOverdue(today))
+                .isNoticePeriod(employee.getIsNoticePeriod())
+                .noticeStartDate(employee.getNoticeStartDate())
+                .noticeDurationDays(employee.getNoticeDurationDays())
+                .noticeEndDate(employee.getNoticeEndDate())
+                .isNoticePeriodActive(employee.isNoticePeriodActive(today))
+                .isNoticePeriodOverdue(employee.isNoticePeriodOverdue(today))
                 .phoneNumber(employee.getPhoneNumber())
                 .joiningDate(employee.getJoiningDate())
                 .isAttendanceTracked(employee.getIsAttendanceTracked() != null ? employee.getIsAttendanceTracked() : true)
@@ -648,6 +699,18 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .employmentType(employee.getEmploymentType())
                 .status(employee.getStatus())
                 .statusFormatted(TextFormatter.formatStatus(employee.getStatus()))
+                .isProbation(employee.getIsProbation())
+                .probationStartDate(employee.getProbationStartDate())
+                .probationDurationMonths(employee.getProbationDurationMonths())
+                .probationEndDate(employee.getProbationEndDate())
+                .isProbationActive(employee.isProbationActive(LocalDate.now()))
+                .isProbationOverdue(employee.isProbationOverdue(LocalDate.now()))
+                .isNoticePeriod(employee.getIsNoticePeriod())
+                .noticeStartDate(employee.getNoticeStartDate())
+                .noticeDurationDays(employee.getNoticeDurationDays())
+                .noticeEndDate(employee.getNoticeEndDate())
+                .isNoticePeriodActive(employee.isNoticePeriodActive(LocalDate.now()))
+                .isNoticePeriodOverdue(employee.isNoticePeriodOverdue(LocalDate.now()))
                 .phoneNumber(employee.getPhoneNumber())
                 .dateOfBirth(employee.getDateOfBirth())
                 .gender(employee.getGender())

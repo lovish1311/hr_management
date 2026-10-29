@@ -59,6 +59,10 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
                                                            @Param("startDate") LocalDate startDate,
                                                            @Param("endDate") LocalDate endDate);
 
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status = 'APPROVED' AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
+    List<LeaveRequest> findAllApprovedLeavesInRange(@Param("startDate") LocalDate startDate,
+                                                   @Param("endDate") LocalDate endDate);
+
     /**
      * Count time-based (short break / early out / late arrival) requests for an employee within a date range cycle.
      * Uses indexed is_time_based column.

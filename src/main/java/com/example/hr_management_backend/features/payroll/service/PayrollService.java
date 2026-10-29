@@ -130,6 +130,7 @@ public class PayrollService {
         } else {
             // Auto backfill missing details or corrupted fields on existing records
             Optional<Employee> empOpt = employeeRepository.findById(employeeId);
+            List<Payroll> modifiedList = new ArrayList<>();
             for (Payroll p : list) {
                 boolean modified = false;
                 if (p.getEmployeeName() == null || p.getEmployeeName().isBlank() || p.getEmployeeCode() == null) {
@@ -146,8 +147,11 @@ public class PayrollService {
                     modified = true;
                 }
                 if (modified) {
-                    payrollRepository.save(p);
+                    modifiedList.add(p);
                 }
+            }
+            if (!modifiedList.isEmpty()) {
+                payrollRepository.saveAll(modifiedList);
             }
         }
         return list;

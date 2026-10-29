@@ -117,18 +117,53 @@ public class QueryCompiler {
             sqlAliasToFieldIdMap.put("col_0", "employee.id");
         }
 
+        // Identify primary key and 1:N fan-out risk
+        String rootPk;
+        int childTableJoins = 0;
+        if (referencedAliases.contains("a")) childTableJoins++;
+        if (referencedAliases.contains("l")) childTableJoins++;
+        if (referencedAliases.contains("p")) childTableJoins++;
+
+        switch (rootEntity) {
+            case "ATTENDANCE":
+                rootPk = "a.id";
+                break;
+            case "LEAVES":
+                rootPk = "l.id";
+                break;
+            case "PAYROLL":
+                rootPk = "p.id";
+                break;
+            case "EMPLOYEE":
+            default:
+                rootPk = "e.id";
+                break;
+        }
+
+        // When multiple 1:N child entities are joined to the root, a Cartesian fan-out occurs.
+        // We enforce SELECT DISTINCT and COUNT(DISTINCT rootPk) to eliminate duplicate multiplied rows.
+        boolean requiresDistinct = ("EMPLOYEE".equalsIgnoreCase(rootEntity) && childTableJoins > 1)
+                || (!"EMPLOYEE".equalsIgnoreCase(rootEntity) && childTableJoins > 0);
+
         // 4. WHERE Clause compiled from AST FilterGroup
         String whereClause = compileFilterGroup(request.getFilterGroup(), params, paramIdx);
         String wherePart = (whereClause != null && !whereClause.isBlank()) ? "WHERE " + whereClause : "";
 
-        // 5. ORDER BY Clause
-        String sortPart = "ORDER BY e.id ASC";
+        // 5. ORDER BY Clause (Guarded for PostgreSQL SELECT DISTINCT compatibility)
+        String sortPart;
         if (request.getSortBy() != null) {
             QueryMetadataService.FieldDefinition sortDef = metadataService.getField(request.getSortBy());
             if (sortDef != null) {
                 String dir = "DESC".equalsIgnoreCase(request.getSortDirection()) ? "DESC" : "ASC";
+                if (requiresDistinct && !selectedFieldIds.contains(request.getSortBy())) {
+                    selectColsBuilder.append(", ").append(sortDef.getSqlExpression()).append(" AS sort_col");
+                }
                 sortPart = "ORDER BY " + sortDef.getSqlExpression() + " " + dir + " NULLS LAST";
+            } else {
+                sortPart = requiresDistinct ? "ORDER BY col_0 ASC" : "ORDER BY e.id ASC";
             }
+        } else {
+            sortPart = requiresDistinct ? "ORDER BY col_0 ASC" : "ORDER BY e.id ASC";
         }
 
         // 6. Assemble Full Queries
@@ -136,10 +171,13 @@ public class QueryCompiler {
         int rawPageSize = (request.getPageSize() != null && request.getPageSize() > 0) ? request.getPageSize() : 50;
         int pageSize = Math.min(rawPageSize, 500); // Production guard: Cap preview rows at 500 to prevent OOM
 
-        String selectSql = String.format("SELECT %s %s %s %s LIMIT :limit OFFSET :offset",
-                selectColsBuilder, fromBuilder, wherePart, sortPart);
+        String distinctPrefix = requiresDistinct ? "DISTINCT " : "";
+        String selectSql = String.format("SELECT %s%s %s %s %s LIMIT :limit OFFSET :offset",
+                distinctPrefix, selectColsBuilder, fromBuilder, wherePart, sortPart);
 
-        String countSql = String.format("SELECT COUNT(*) %s %s", fromBuilder, wherePart);
+        String countSql = requiresDistinct
+                ? String.format("SELECT COUNT(DISTINCT %s) %s %s", rootPk, fromBuilder, wherePart)
+                : String.format("SELECT COUNT(*) %s %s", fromBuilder, wherePart);
 
         params.addValue("limit", pageSize);
         params.addValue("offset", page * pageSize);

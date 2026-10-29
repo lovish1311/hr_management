@@ -66,24 +66,30 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
 
         Long employeeId = null;
         String employeeEmail = null;
+        String employeeName = "Player";
 
         if (token != null && !token.isBlank()) {
             try {
                 if (jwtUtils.validateJwtToken(token)) {
                     employeeEmail = jwtUtils.getUserNameFromJwtToken(token);
-                    employeeId = employeeRepository.findByEmail(employeeEmail)
-                            .map(Employee::getId)
-                            .orElse(null);
+                    Employee emp = employeeRepository.findByEmail(employeeEmail).orElse(null);
+                    if (emp != null) {
+                        employeeId = emp.getId();
+                        String fullName = ((emp.getFirstName() != null ? emp.getFirstName() : "") + " " +
+                                (emp.getLastName() != null ? emp.getLastName() : "")).trim();
+                        employeeName = !fullName.isBlank() ? fullName : emp.getEmail();
+                    }
                 }
             } catch (Exception e) {
                 log.warn("Failed to extract employee from JWT token on Draw & Guess WS: {}", e.getMessage());
             }
         }
 
-        if (employeeId == null && params.get("employeeId") != null) {
-            try {
-                employeeId = Long.parseLong(params.get("employeeId"));
-            } catch (NumberFormatException ignored) {}
+        // Production security guard: Reject unauthenticated connections to prevent identity spoofing
+        if (employeeId == null) {
+            log.warn("Rejected Draw & Guess WebSocket connection: missing or invalid authentication token");
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
         }
 
         if (roomCode == null || roomCode.isBlank()) {
@@ -92,11 +98,9 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        sessionManager.registerSession(roomCode, employeeId, session);
+        sessionManager.registerSession(roomCode, employeeId, employeeEmail, employeeName, session);
 
-        if (employeeId != null) {
-            gameService.handlePlayerReconnect(roomCode, employeeId);
-        }
+        gameService.handlePlayerReconnect(roomCode, employeeId);
 
         // Send connection acknowledgement
         Map<String, Object> ack = Map.of(
@@ -126,6 +130,9 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             String type = root.path("type").asText();
             String roomCode = sessionManager.getRoomForSession(session.getId());
             Long employeeId = sessionManager.getEmployeeForSession(session.getId());
+            String employeeEmail = sessionManager.getEmployeeEmailForSession(session.getId());
+            String senderName = sessionManager.getEmployeeNameForSession(session.getId());
+            if (senderName == null) senderName = "Player";
 
             if ("PING".equalsIgnoreCase(type)) {
                 Map<String, Object> pong = Map.of(
@@ -137,13 +144,6 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             }
 
             if (roomCode == null) return;
-
-            String employeeEmail = null;
-            if (employeeId != null) {
-                employeeEmail = employeeRepository.findById(employeeId)
-                        .map(Employee::getEmail)
-                        .orElse(null);
-            }
 
             switch (type.toUpperCase()) {
                 case "STROKE" -> {
@@ -167,9 +167,6 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                 case "CHAT" -> {
                     String chatText = root.path("message").asText("");
                     if (!chatText.isBlank()) {
-                        String senderName = employeeId != null ? employeeRepository.findById(employeeId)
-                                .map(e -> e.getFirstName() + " " + e.getLastName())
-                                .orElse("Player") : "Player";
 
                         // Anti-spoiler filter: check if secret word is in message
                         String filteredMessage = chatText;

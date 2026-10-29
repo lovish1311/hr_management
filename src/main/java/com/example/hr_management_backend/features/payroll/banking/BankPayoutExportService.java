@@ -18,6 +18,12 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.util.List;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -38,6 +44,16 @@ public class BankPayoutExportService {
             throw new IllegalStateException("No payroll records found for " + month + " " + targetYear + " to export.");
         }
 
+        // Prefetch employees in a single batch to eliminate N+1 queries during CSV export
+        Set<Long> empIds = records.stream()
+                .filter(rec -> rec.getStatus() != PayrollStatus.EXEMPT && rec.getNetPay() != null && rec.getNetPay().compareTo(BigDecimal.ZERO) > 0)
+                .map(PayrollRecord::getEmployeeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Employee> employeeMap = empIds.isEmpty() ? Map.of() :
+                employeeRepository.findAllById(empIds).stream()
+                        .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
+
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         PrintWriter writer = new PrintWriter(out, true, StandardCharsets.UTF_8);
 
@@ -53,7 +69,7 @@ public class BankPayoutExportService {
             if (rec.getStatus() == PayrollStatus.EXEMPT || rec.getNetPay() == null || rec.getNetPay().compareTo(BigDecimal.ZERO) <= 0) {
                 continue;
             }
-            Employee emp = employeeRepository.findById(rec.getEmployeeId()).orElse(null);
+            Employee emp = employeeMap.get(rec.getEmployeeId());
 
             String name = sanitizeCsv(rec.getEmployeeName());
             String code = sanitizeCsv(rec.getEmployeeCode());

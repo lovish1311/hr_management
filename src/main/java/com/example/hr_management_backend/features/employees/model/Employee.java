@@ -11,8 +11,8 @@ import java.time.LocalDate;
     @Index(name = "idx_employee_dept", columnList = "department"),
     @Index(name = "idx_employee_manager", columnList = "manager_id"),
     @Index(name = "idx_employee_email", columnList = "email"),
-    @Index(name = "idx_employee_status", columnList = "status"),
-    @Index(name = "idx_employee_role", columnList = "role")
+    @Index(name = "idx_employee_role", columnList = "role"),
+    @Index(name = "idx_employee_lifecycle", columnList = "status, is_probation, probation_end_date, is_notice_period, notice_end_date")
 })
 @Data
 @NoArgsConstructor
@@ -56,6 +56,35 @@ public class Employee {
 
     @Column(name = "relieving_date")
     private LocalDate relievingDate;
+
+    // --- Temporal Probation & Notice Period Fields ---
+    @Builder.Default
+    @Column(name = "is_probation")
+    private Boolean isProbation = false;
+
+    @Column(name = "probation_start_date")
+    private LocalDate probationStartDate;
+
+    @Builder.Default
+    @Column(name = "probation_duration_months")
+    private Integer probationDurationMonths = 3;
+
+    @Column(name = "probation_end_date")
+    private LocalDate probationEndDate;
+
+    @Builder.Default
+    @Column(name = "is_notice_period")
+    private Boolean isNoticePeriod = false;
+
+    @Column(name = "notice_start_date")
+    private LocalDate noticeStartDate;
+
+    @Builder.Default
+    @Column(name = "notice_duration_days")
+    private Integer noticeDurationDays = 30;
+
+    @Column(name = "notice_end_date")
+    private LocalDate noticeEndDate;
 
     private String phoneNumber;
     private String bankAccountNumber;
@@ -103,6 +132,63 @@ public class Employee {
         String first = firstName != null ? firstName.trim() : "";
         String last = lastName != null ? lastName.trim() : "";
         return (first + " " + last).trim();
+    }
+
+    @PrePersist
+    @PreUpdate
+    public void computeLifecycleDates() {
+        if (Boolean.TRUE.equals(isProbation) && probationStartDate != null && probationEndDate == null) {
+            int months = (probationDurationMonths != null && probationDurationMonths > 0) ? probationDurationMonths : 3;
+            this.probationEndDate = probationStartDate.plusMonths(months);
+        }
+        if (Boolean.TRUE.equals(isNoticePeriod) && noticeStartDate != null && noticeEndDate == null) {
+            int days = noticeDurationDays != null ? noticeDurationDays : 30;
+            this.noticeEndDate = noticeStartDate.plusDays(days);
+        }
+    }
+
+    public boolean isProbationActive(LocalDate today) {
+        if (!Boolean.TRUE.equals(isProbation) && !"PROBATION".equalsIgnoreCase(status)) return false;
+        if ("TERMINATED".equalsIgnoreCase(status) || "INACTIVE".equalsIgnoreCase(status)) return false;
+        if (probationEndDate == null) return true;
+        return !today.isAfter(probationEndDate);
+    }
+
+    public boolean isProbationOverdue(LocalDate today) {
+        if (!Boolean.TRUE.equals(isProbation) && !"PROBATION".equalsIgnoreCase(status)) return false;
+        if ("TERMINATED".equalsIgnoreCase(status) || "INACTIVE".equalsIgnoreCase(status)) return false;
+        if (probationEndDate == null) return false;
+        return today.isAfter(probationEndDate);
+    }
+
+    public boolean isNoticePeriodActive(LocalDate today) {
+        if (!Boolean.TRUE.equals(isNoticePeriod) && !"NOTICE_PERIOD".equalsIgnoreCase(status) && !"NOTICE".equalsIgnoreCase(status)) return false;
+        if ("TERMINATED".equalsIgnoreCase(status) || "INACTIVE".equalsIgnoreCase(status)) return false;
+        if (noticeEndDate == null) return true;
+        return !today.isAfter(noticeEndDate);
+    }
+
+    public boolean isNoticePeriodOverdue(LocalDate today) {
+        if (!Boolean.TRUE.equals(isNoticePeriod) && !"NOTICE_PERIOD".equalsIgnoreCase(status) && !"NOTICE".equalsIgnoreCase(status)) return false;
+        if ("TERMINATED".equalsIgnoreCase(status) || "INACTIVE".equalsIgnoreCase(status)) return false;
+        if (noticeEndDate == null) return false;
+        return today.isAfter(noticeEndDate);
+    }
+
+    public boolean isProbationActive() {
+        return isProbationActive(LocalDate.now());
+    }
+
+    public boolean isProbationOverdue() {
+        return isProbationOverdue(LocalDate.now());
+    }
+
+    public boolean isNoticePeriodActive() {
+        return isNoticePeriodActive(LocalDate.now());
+    }
+
+    public boolean isNoticePeriodOverdue() {
+        return isNoticePeriodOverdue(LocalDate.now());
     }
 }
 

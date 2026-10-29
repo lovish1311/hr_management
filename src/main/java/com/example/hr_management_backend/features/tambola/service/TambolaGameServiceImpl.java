@@ -207,9 +207,18 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Override
     @Transactional(readOnly = true)
     public List<TambolaGameResponseDto> getActiveGames() {
-        return gameRepository.findByStatusInOrderByCreatedAtDesc(List.of("WAITING", "RUNNING", "PAUSED"))
-                .stream()
-                .map(g -> mapToGameDto(g, null))
+        List<TambolaGame> games = gameRepository.findByStatusInOrderByCreatedAtDesc(List.of("WAITING", "RUNNING", "PAUSED"));
+        if (games.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> gameIds = games.stream().map(TambolaGame::getId).collect(Collectors.toList());
+        Map<Long, Integer> countMap = new HashMap<>();
+        for (Object[] row : playerRepository.countPlayersByGameIds(gameIds)) {
+            countMap.put((Long) row[0], ((Number) row[1]).intValue());
+        }
+
+        return games.stream()
+                .map(g -> mapToGameDtoWithCount(g, null, countMap.getOrDefault(g.getId(), 0)))
                 .collect(Collectors.toList());
     }
 
@@ -468,7 +477,9 @@ public class TambolaGameServiceImpl implements TambolaGameService {
             ticket.setRow2(gen.getRow2());
             ticket.setRow3(gen.getRow3());
             ticket.setAllNumbers(gen.getAllNumbersStr());
-            ticketRepository.save(ticket);
+        }
+        if (!existingTickets.isEmpty()) {
+            ticketRepository.saveAll(existingTickets);
         }
 
         // Reset game status
@@ -564,6 +575,10 @@ public class TambolaGameServiceImpl implements TambolaGameService {
 
     private TambolaGameResponseDto mapToGameDto(TambolaGame game, Long currentEmployeeId) {
         int playerCount = (int) playerRepository.countByGameId(game.getId());
+        return mapToGameDtoWithCount(game, currentEmployeeId, playerCount);
+    }
+
+    private TambolaGameResponseDto mapToGameDtoWithCount(TambolaGame game, Long currentEmployeeId, int playerCount) {
         boolean isHost = currentEmployeeId != null && currentEmployeeId.equals(game.getManagerId());
 
         return TambolaGameResponseDto.builder()

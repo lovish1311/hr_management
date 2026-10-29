@@ -3,8 +3,8 @@
 This graph catalogs all project nodes, domains, architectural layers, database entities, controllers, and inter-feature dependencies.
 **Rule Compliance**: Whenever a new file, directory, or feature is added or modified, update this graph.
 
-- **Total Nodes**: 232
-- **Total Edges**: 418
+- **Total Nodes**: 245
+- **Total Edges**: 444
 - **Features / Modules**: attendance, auth, banners, core, dashboard, email, employees, games, holidays, leaves, payroll, performance, recruitment, scribbil, settings, tambola
 
 ---
@@ -135,7 +135,7 @@ Total Components: 5
 ---
 
 ## Module / Domain Node: `EMPLOYEES`
-Total Components: 15
+Total Components: 27
 
 | Node ID / Class | Layer | Path | Table / Endpoint | Dependencies |
 |---|---|---|---|---|
@@ -154,6 +154,18 @@ Total Components: 15
 | <a id="node-starredpeer"></a>`StarredPeer` | `model` | [`src/main/java/com/example/hr_management_backend/features/employees/model/StarredPeer.java`](src/main/java/com/example/hr_management_backend/features/employees/model/StarredPeer.java) | Table: `starred_peers` |  |
 | <a id="node-starredpeerrepository"></a>`StarredPeerRepository` | `repository` | [`src/main/java/com/example/hr_management_backend/features/employees/repository/StarredPeerRepository.java`](src/main/java/com/example/hr_management_backend/features/employees/repository/StarredPeerRepository.java) |  | [StarredPeer](#node-starredpeer) |
 | <a id="node-updatepermissionsdto"></a>`UpdatePermissionsDto` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/UpdatePermissionsDto.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/UpdatePermissionsDto.java) |  |  |
+| <a id="node-employeelifecyclecontroller"></a>`EmployeeLifecycleController` | `controller` | [`src/main/java/com/example/hr_management_backend/features/employees/controller/EmployeeLifecycleController.java`](src/main/java/com/example/hr_management_backend/features/employees/controller/EmployeeLifecycleController.java) | API: `/api/v1/employees/{id}/...` | [EmployeeLifecycleService](#node-employeelifecycleservice) |
+| <a id="node-employeelifecycleservice"></a>`EmployeeLifecycleService` | `service` | [`src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleService.java`](src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleService.java) | Lifecycle Contract | [EmployeeDetailDto](#node-employeedetaildto) |
+| <a id="node-employeelifecycleserviceimpl"></a>`EmployeeLifecycleServiceImpl` | `service` | [`src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceImpl.java`](src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceImpl.java) | State Machine Logic | [EmployeeRepository](#node-employeerepository), [SalaryStructureRepository](#node-salarystructurerepository), [UserRepository](#node-userrepository) |
+| <a id="node-lifecycleschedulerservice"></a>`LifecycleSchedulerService` | `service` | [`src/main/java/com/example/hr_management_backend/features/employees/service/LifecycleSchedulerService.java`](src/main/java/com/example/hr_management_backend/features/employees/service/LifecycleSchedulerService.java) | Cron: `0 0 8 * * *` | [EmployeeRepository](#node-employeerepository), [OutboxNotificationService](#node-outboxnotificationservice) |
+| <a id="node-confirmprobationrequest"></a>`ConfirmProbationRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ConfirmProbationRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ConfirmProbationRequest.java) | Optional CTC Hook |  |
+| <a id="node-extendprobationrequest"></a>`ExtendProbationRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendProbationRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendProbationRequest.java) | 12-Month Cap Enforcer |  |
+| <a id="node-relieveemployeerequest"></a>`RelieveEmployeeRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RelieveEmployeeRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RelieveEmployeeRequest.java) | Handover Reassignment Guard |  |
+| <a id="node-initiateresignationrequest"></a>`InitiateResignationRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/InitiateResignationRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/InitiateResignationRequest.java) | Buyout Support (days>=0) |  |
+| <a id="node-extendnoticerequest"></a>`ExtendNoticeRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendNoticeRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendNoticeRequest.java) | LWD Extension |  |
+| <a id="node-retractresignationrequest"></a>`RetractResignationRequest` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RetractResignationRequest.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RetractResignationRequest.java) | Post-Mortem & LWD Guard |  |
+| <a id="node-lifecycleauditsummarydto"></a>`LifecycleAuditSummaryDto` | `dto` | [`src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/LifecycleAuditSummaryDto.java`](src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/LifecycleAuditSummaryDto.java) | Dashboard & Digest Summary |  |
+| <a id="node-employeelifecycleservicetest"></a>`EmployeeLifecycleServiceTest` | `test` | [`src/test/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceTest.java`](src/test/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceTest.java) | 8 Lifecycle Unit Tests | [EmployeeLifecycleService](#node-employeelifecycleservice), [EmployeeRepository](#node-employeerepository) |
 
 ---
 
@@ -189,7 +201,7 @@ Total Components: 10
 ---
 
 ## Module / Domain Node: `LEAVES`
-Total Components: 28
+Total Components: 29
 
 | Node ID / Class | Layer | Path | Table / Endpoint | Dependencies |
 |---|---|---|---|---|
@@ -212,6 +224,7 @@ Total Components: 28
 | <a id="node-leavepolicytest"></a>`LeavePolicyTest` | `test` | [`src/test/java/com/example/hr_management_backend/LeavePolicyTest.java`](src/test/java/com/example/hr_management_backend/LeavePolicyTest.java) |  | [Attendance](#node-attendance), [AttendanceRepository](#node-attendancerepository), [AttendanceService](#node-attendanceservice), [Employee](#node-employee), [EmployeeRepository](#node-employeerepository), [LeaveBalance](#node-leavebalance), [LeaveRequest](#node-leaverequest), [LeaveService](#node-leaveservice) |
 | <a id="node-leavepolicyengine"></a>`LeavePolicyEngine` | `policy` | [`src/main/java/com/example/hr_management_backend/features/leaves/policy/LeavePolicyEngine.java`](src/main/java/com/example/hr_management_backend/features/leaves/policy/LeavePolicyEngine.java) |  | [Employee](#node-employee), [LeaveRequest](#node-leaverequest) |
 | <a id="node-leavepolicyrule"></a>`LeavePolicyRule` | `policy` | [`src/main/java/com/example/hr_management_backend/features/leaves/policy/LeavePolicyRule.java`](src/main/java/com/example/hr_management_backend/features/leaves/policy/LeavePolicyRule.java) |  | [Employee](#node-employee), [LeaveRequest](#node-leaverequest) |
+| <a id="node-lifecycleleavepolicyrule"></a>`LifecycleLeavePolicyRule` | `policy` | [`src/main/java/com/example/hr_management_backend/features/leaves/policy/rules/LifecycleLeavePolicyRule.java`](src/main/java/com/example/hr_management_backend/features/leaves/policy/rules/LifecycleLeavePolicyRule.java) | Order: 10 (Probation EL Lock, Notice LOP Guard) | [Employee](#node-employee), [LeaveRequest](#node-leaverequest), [LeavePolicyRule](#node-leavepolicyrule) |
 | <a id="node-leaverequest"></a>`LeaveRequest` | `model` | [`src/main/java/com/example/hr_management_backend/features/leaves/model/LeaveRequest.java`](src/main/java/com/example/hr_management_backend/features/leaves/model/LeaveRequest.java) | Table: `leave_requests` |  |
 | <a id="node-leaverequestdto"></a>`LeaveRequestDto` | `dto` | [`src/main/java/com/example/hr_management_backend/features/leaves/dto/LeaveRequestDto.java`](src/main/java/com/example/hr_management_backend/features/leaves/dto/LeaveRequestDto.java) |  |  |
 | <a id="node-leaverequestrepository"></a>`LeaveRequestRepository` | `repository` | [`src/main/java/com/example/hr_management_backend/features/leaves/repository/LeaveRequestRepository.java`](src/main/java/com/example/hr_management_backend/features/leaves/repository/LeaveRequestRepository.java) |  | [LeaveRequest](#node-leaverequest) |

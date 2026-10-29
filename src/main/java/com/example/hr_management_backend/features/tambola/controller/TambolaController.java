@@ -132,9 +132,6 @@ public class TambolaController {
                 return employee.getId();
             }
         }
-        if (headerEmpId != null) {
-            return headerEmpId;
-        }
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User must be authenticated to perform this action.");
     }
 }

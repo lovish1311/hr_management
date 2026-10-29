@@ -17,8 +17,12 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -66,8 +70,16 @@ public class ArrearsService {
         List<ArrearsRecord> list = arrearsRecordRepository
                 .findByTargetMonthIgnoreCaseAndTargetYearAndIsProcessedFalse(targetMonth, targetYear);
 
+        Set<Long> empIds = list.stream()
+                .map(ArrearsRecord::getEmployeeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Employee> empMap = empIds.isEmpty() ? Map.of() :
+                employeeRepository.findAllById(empIds).stream()
+                        .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
+
         return list.stream().map(r -> {
-            Employee emp = employeeRepository.findById(r.getEmployeeId()).orElse(null);
+            Employee emp = empMap.get(r.getEmployeeId());
             return mapToDto(r, emp);
         }).collect(Collectors.toList());
     }
@@ -83,6 +95,18 @@ public class ArrearsService {
         return list.stream()
                 .map(ArrearsRecord::getArrearsAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, BigDecimal> getPendingArrearsTotalsByEmployee(String targetMonth, Integer targetYear) {
+        List<ArrearsRecord> list = arrearsRecordRepository
+                .findByTargetMonthIgnoreCaseAndTargetYearAndIsProcessedFalse(targetMonth, targetYear);
+        return list.stream()
+                .filter(r -> r.getEmployeeId() != null && r.getArrearsAmount() != null)
+                .collect(Collectors.groupingBy(
+                        ArrearsRecord::getEmployeeId,
+                        Collectors.reducing(BigDecimal.ZERO, ArrearsRecord::getArrearsAmount, BigDecimal::add)
+                ));
     }
 
     @Transactional

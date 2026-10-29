@@ -19,4 +19,7 @@ public interface TambolaPlayerRepository extends JpaRepository<TambolaPlayer, Lo
     boolean existsByGameIdAndEmployeeId(Long gameId, Long employeeId);
 
     long countByGameId(Long gameId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT p.gameId, COUNT(p) FROM TambolaPlayer p WHERE p.gameId IN :gameIds GROUP BY p.gameId")
+    List<Object[]> countPlayersByGameIds(@org.springframework.data.repository.query.Param("gameIds") List<Long> gameIds);
 }

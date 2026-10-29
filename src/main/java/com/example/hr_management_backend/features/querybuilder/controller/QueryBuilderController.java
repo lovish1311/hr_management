@@ -84,10 +84,8 @@ public class QueryBuilderController {
 
     @GetMapping("/templates")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<List<QueryTemplateDto>> getTemplates(
-            Authentication auth,
-            @RequestHeader(value = "X-Employee-Id", required = false) Long headerEmpId) {
-        Long empId = resolveEmployeeId(auth, headerEmpId);
+    public ResponseEntity<List<QueryTemplateDto>> getTemplates(Authentication auth) {
+        Long empId = resolveEmployeeId(auth);
         return ResponseEntity.ok(templateService.getAccessibleTemplates(empId));
     }
 
@@ -101,9 +99,8 @@ public class QueryBuilderController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
     public ResponseEntity<QueryTemplateDto> createTemplate(
             @RequestBody QueryTemplateDto dto,
-            Authentication auth,
-            @RequestHeader(value = "X-Employee-Id", required = false) Long headerEmpId) {
-        Long empId = resolveEmployeeId(auth, headerEmpId);
+            Authentication auth) {
+        Long empId = resolveEmployeeId(auth);
         return ResponseEntity.ok(templateService.createTemplate(dto, empId));
     }
 
@@ -112,9 +109,8 @@ public class QueryBuilderController {
     public ResponseEntity<QueryTemplateDto> updateTemplate(
             @PathVariable Long id,
             @RequestBody QueryTemplateDto dto,
-            Authentication auth,
-            @RequestHeader(value = "X-Employee-Id", required = false) Long headerEmpId) {
-        Long empId = resolveEmployeeId(auth, headerEmpId);
+            Authentication auth) {
+        Long empId = resolveEmployeeId(auth);
         return ResponseEntity.ok(templateService.updateTemplate(id, dto, empId));
     }
 
@@ -125,9 +121,8 @@ public class QueryBuilderController {
         return ResponseEntity.noContent().build();
     }
 
-    private Long resolveEmployeeId(Authentication auth, Long headerEmpId) {
-        if (headerEmpId != null) return headerEmpId;
-        if (auth != null && auth.getName() != null) {
+    private Long resolveEmployeeId(Authentication auth) {
+        if (auth != null && auth.getName() != null && !auth.getName().equalsIgnoreCase("anonymousUser")) {
             return employeeRepository.findByEmail(auth.getName())
                     .map(Employee::getId)
                     .orElse(null);

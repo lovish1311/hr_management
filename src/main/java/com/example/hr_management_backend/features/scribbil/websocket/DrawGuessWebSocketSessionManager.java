@@ -29,7 +29,13 @@ public class DrawGuessWebSocketSessionManager {
     // SessionId -> EmployeeId
     private final Map<String, Long> sessionEmployees = new ConcurrentHashMap<>();
 
-    public void registerSession(String roomCode, Long employeeId, WebSocketSession session) {
+    // SessionId -> EmployeeEmail
+    private final Map<String, String> sessionEmails = new ConcurrentHashMap<>();
+
+    // SessionId -> EmployeeDisplayName
+    private final Map<String, String> sessionNames = new ConcurrentHashMap<>();
+
+    public void registerSession(String roomCode, Long employeeId, String email, String name, WebSocketSession session) {
         if (roomCode == null || session == null) return;
         String normalizedCode = roomCode.trim().toUpperCase();
         roomSessions.computeIfAbsent(normalizedCode, k -> new CopyOnWriteArraySet<>()).add(session);
@@ -37,14 +43,26 @@ public class DrawGuessWebSocketSessionManager {
         if (employeeId != null) {
             sessionEmployees.put(session.getId(), employeeId);
         }
-        log.info("Registered Draw & Guess WebSocket session {} (empId={}) for room {}. Active: {}",
-                session.getId(), employeeId, normalizedCode, roomSessions.get(normalizedCode).size());
+        if (email != null && !email.isBlank()) {
+            sessionEmails.put(session.getId(), email);
+        }
+        if (name != null && !name.isBlank()) {
+            sessionNames.put(session.getId(), name);
+        }
+        log.info("Registered Draw & Guess WebSocket session {} (empId={}, email={}) for room {}. Active: {}",
+                session.getId(), employeeId, email, normalizedCode, roomSessions.get(normalizedCode).size());
+    }
+
+    public void registerSession(String roomCode, Long employeeId, WebSocketSession session) {
+        registerSession(roomCode, employeeId, null, null, session);
     }
 
     public void removeSession(WebSocketSession session) {
         if (session == null) return;
         String roomCode = sessionRooms.remove(session.getId());
         Long empId = sessionEmployees.remove(session.getId());
+        sessionEmails.remove(session.getId());
+        sessionNames.remove(session.getId());
         if (roomCode != null) {
             Set<WebSocketSession> sessions = roomSessions.get(roomCode);
             if (sessions != null) {
@@ -127,5 +145,13 @@ public class DrawGuessWebSocketSessionManager {
 
     public Long getEmployeeForSession(String sessionId) {
         return sessionEmployees.get(sessionId);
+    }
+
+    public String getEmployeeEmailForSession(String sessionId) {
+        return sessionEmails.get(sessionId);
+    }
+
+    public String getEmployeeNameForSession(String sessionId) {
+        return sessionNames.get(sessionId);
     }
 }

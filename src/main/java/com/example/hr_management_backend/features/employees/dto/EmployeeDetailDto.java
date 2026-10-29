@@ -27,6 +27,22 @@ public class EmployeeDetailDto {
     private String employmentType;
     private String status;
     private String statusFormatted;
+
+    // --- Lifecycle State Machine Fields ---
+    private Boolean isProbation;
+    private LocalDate probationStartDate;
+    private Integer probationDurationMonths;
+    private LocalDate probationEndDate;
+    private Boolean isProbationActive;
+    private Boolean isProbationOverdue;
+
+    private Boolean isNoticePeriod;
+    private LocalDate noticeStartDate;
+    private Integer noticeDurationDays;
+    private LocalDate noticeEndDate;
+    private Boolean isNoticePeriodActive;
+    private Boolean isNoticePeriodOverdue;
+
     private String phoneNumber;
     private LocalDate dateOfBirth;
     private String gender;
