@@ -91,6 +91,9 @@ public class LeaveCarryoverService {
         double totalDaysCarriedOver = 0.0;
 
         for (Employee emp : employees) {
+            if ("TERMINATED".equalsIgnoreCase(emp.getStatus()) || "INACTIVE".equalsIgnoreCase(emp.getStatus())) {
+                continue;
+            }
             LeaveBalance prevBalance = prevBalances.get(emp.getId());
             LeaveBalance targetBalance = targetBalances.get(emp.getId());
 
@@ -126,10 +129,11 @@ public class LeaveCarryoverService {
                 leaveAccrualService.applyAccrualToBalance(targetBalance, emp, toYear, defaultRhQuota);
             } else {
                 targetBalance.setCarriedForwardLeaveQuota(carriedForwardDays);
-                targetBalance.setCarriedForwardLeaveUsed(0.0);
+                if (targetBalance.getCarriedForwardLeaveUsed() == null) {
+                    targetBalance.setCarriedForwardLeaveUsed(0.0);
+                }
                 targetBalance.setCarriedForwardExpiryDate(expiryDate);
                 targetBalance.setCarriedForwardExpired(isExpired);
-                leaveAccrualService.applyAccrualToBalance(targetBalance, emp, toYear, defaultRhQuota);
             }
 
             toSave.add(targetBalance);
@@ -171,7 +175,7 @@ public class LeaveCarryoverService {
         for (LeaveBalance b : balances) {
             LocalDate effectiveExpiry = b.getEffectiveCarriedForwardExpiryDate();
             if (!Boolean.TRUE.equals(b.getCarriedForwardExpired())
-                    && !today.isBefore(effectiveExpiry)) {
+                    && today.isAfter(effectiveExpiry)) {
 
                 double quota = b.getCarriedForwardLeaveQuota() != null ? b.getCarriedForwardLeaveQuota() : 0.0;
                 double used = b.getCarriedForwardLeaveUsed() != null ? b.getCarriedForwardLeaveUsed() : 0.0;

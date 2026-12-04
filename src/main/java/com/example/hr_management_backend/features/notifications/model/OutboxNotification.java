@@ -45,6 +45,8 @@ public class OutboxNotification {
 
     private LocalDateTime sentAt;
 
+    private LocalDateTime processingStartedAt;
+
     @Builder.Default
     private Integer retryCount = 0;
 

@@ -30,9 +30,13 @@ public class QueryTemplateService {
     }
 
     @Transactional(readOnly = true)
-    public QueryTemplateDto getTemplateById(Long id) {
+    public QueryTemplateDto getTemplateById(Long id, Long callerEmployeeId, boolean isAdminOrHr) {
         QueryTemplate entity = templateRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Query template not found: " + id));
+        if (!Boolean.TRUE.equals(entity.getIsPublic()) && !isAdminOrHr
+                && (callerEmployeeId == null || !callerEmployeeId.equals(entity.getCreatedByEmployeeId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied to private query template");
+        }
         return mapToDto(entity);
     }
 
@@ -60,9 +64,13 @@ public class QueryTemplateService {
     }
 
     @Transactional
-    public QueryTemplateDto updateTemplate(Long id, QueryTemplateDto dto, Long employeeId) {
+    public QueryTemplateDto updateTemplate(Long id, QueryTemplateDto dto, Long callerEmployeeId, boolean isAdminOrHr) {
         QueryTemplate entity = templateRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Query template not found: " + id));
+
+        if (!isAdminOrHr && (callerEmployeeId == null || !callerEmployeeId.equals(entity.getCreatedByEmployeeId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied: cannot modify another user's query template");
+        }
 
         if (dto.getName() != null) entity.setName(dto.getName());
         if (dto.getDescription() != null) entity.setDescription(dto.getDescription());
@@ -82,11 +90,13 @@ public class QueryTemplateService {
     }
 
     @Transactional
-    public void deleteTemplate(Long id) {
-        if (!templateRepository.existsById(id)) {
-            throw new IllegalArgumentException("Query template not found: " + id);
+    public void deleteTemplate(Long id, Long callerEmployeeId, boolean isAdminOrHr) {
+        QueryTemplate entity = templateRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Query template not found: " + id));
+        if (!isAdminOrHr && (callerEmployeeId == null || !callerEmployeeId.equals(entity.getCreatedByEmployeeId()))) {
+            throw new org.springframework.security.access.AccessDeniedException("Access denied: cannot delete another user's query template");
         }
-        templateRepository.deleteById(id);
+        templateRepository.delete(entity);
     }
 
     private QueryTemplateDto mapToDto(QueryTemplate entity) {

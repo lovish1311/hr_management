@@ -45,21 +45,13 @@ public class EmployeeController {
 
     @GetMapping("/{id}")
     public ResponseEntity<EmployeeDetailDto> getEmployeeById(@PathVariable Long id) {
-        try {
-            return ResponseEntity.ok(employeeService.getEmployeeDetail(id));
-        } catch (RuntimeException e) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(employeeService.getEmployeeDetail(id));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR')")
     public ResponseEntity<Employee> updateEmployee(@PathVariable Long id, @RequestBody Employee employeeDetails) {
-        try {
-            return ResponseEntity.ok(employeeService.updateEmployee(id, employeeDetails));
-        } catch (RuntimeException e) {
-            return ResponseEntity.notFound().build();
-        }
+        return ResponseEntity.ok(employeeService.updateEmployee(id, employeeDetails));
     }
 
     @PatchMapping("/{id}/manager")
@@ -100,11 +92,11 @@ public class EmployeeController {
 
     @GetMapping("/starred")
     public ResponseEntity<List<Long>> getStarredPeers(
-            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal,
-            @RequestParam(required = false) Long starrerId) {
-        Long authenticatedEmpId = (principal != null && principal.getEmployeeId() != null)
-                ? principal.getEmployeeId()
-                : (starrerId != null ? starrerId : 1L);
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal) {
+        if (principal == null || principal.getEmployeeId() == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Authenticated employee profile required");
+        }
+        Long authenticatedEmpId = principal.getEmployeeId();
 
         List<Long> starredIds = starredPeerRepository.findByStarrerEmployeeId(authenticatedEmpId)
                 .stream()
@@ -117,11 +109,11 @@ public class EmployeeController {
     @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<java.util.Map<String, Object>> toggleStarPeer(
             @PathVariable Long starredEmployeeId,
-            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal,
-            @RequestParam(required = false) Long starrerId) {
-        Long authenticatedEmpId = (principal != null && principal.getEmployeeId() != null)
-                ? principal.getEmployeeId()
-                : (starrerId != null ? starrerId : 1L);
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.example.hr_management_backend.core.security.UserPrincipal principal) {
+        if (principal == null || principal.getEmployeeId() == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Authenticated employee profile required");
+        }
+        Long authenticatedEmpId = principal.getEmployeeId();
 
         var existing = starredPeerRepository.findByStarrerEmployeeIdAndStarredEmployeeId(authenticatedEmpId, starredEmployeeId);
         boolean isStarred;

@@ -38,6 +38,10 @@ public class DataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
+        if (userRepository.count() > 0) {
+            log.info("Database already seeded (users exist). Skipping DataInitializer.");
+            return;
+        }
         log.info("Ensuring complete production data seeding (1 Admin, 1 HR: Aadisha Dhullar, 3 Managers, 28 Excel Employees)...");
         seedDefaultBanners();
 
@@ -73,6 +77,10 @@ public class DataInitializer implements CommandLineRunner {
             Employee gurkirat = createEmployee("Gurkirat", "Singh", "gurkirat@company.com", "Engineering", "Tech Lead", "EMPLOYEE", "EMP-205", "Gurkirat", harshManager, true, "+91 98123 45205", "1995-09-30", "Male", "Phase 3B2, Mohali");
             Employee ashish = createEmployee("Ashish", "Chauhan", "ashish@company.com", "Engineering", "QA Engineer", "EMPLOYEE", "EMP-206", "Ashish Chauhan", harshManager, true, "+91 98123 45206", "1999-01-22", "Male", "Sector 70, Mohali");
             Employee aniket = createEmployee("Aniket", "Sharma", "aniket@company.com", "Engineering", "Software Engineer", "EMPLOYEE", "PROBATION", "EMP-208", "Aniket Sharma", harshManager, true, "+91 98123 45208", "1998-10-18", "Male", "Sector 11, Panchkula");
+            aniket.setIsProbation(true);
+            aniket.setProbationStartDate(aniket.getJoiningDate() != null ? aniket.getJoiningDate() : LocalDate.now());
+            aniket.setProbationEndDate(aniket.getProbationStartDate().plusMonths(3));
+            employeeRepository.save(aniket);
             Employee himanshu = createEmployee("Himanshu", "Rana", "himanshu.rana@company.com", "Engineering", "DevOps Engineer", "EMPLOYEE", "EMP-229", "Himanshu Rana", harshManager, true, "+91 98123 45229", "1996-05-14", "Male", "Phase 7, Mohali");
 
             // Product & Operations Team (Naveen Chandra Tiwari)

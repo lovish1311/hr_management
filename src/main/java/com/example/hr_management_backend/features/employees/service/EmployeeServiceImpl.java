@@ -80,7 +80,9 @@ public class EmployeeServiceImpl implements EmployeeService {
         // Invalidate any previously issued active activation tokens for this user
         userActivationTokenRepository.invalidateActiveTokensForUser(user.getId());
 
-        String rawKey = "ACT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        byte[] randomBytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(randomBytes);
+        String rawKey = java.util.HexFormat.of().formatHex(randomBytes).toUpperCase();
         String keyHash = sha256(rawKey);
 
         com.example.hr_management_backend.features.auth.model.UserActivationToken token =
@@ -88,7 +90,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                         .userId(user.getId())
                         .employeeId(employee.getId())
                         .activationKeyHash(keyHash)
-                        .expiresAt(LocalDateTime.now().plusHours(48))
+                        .expiresAt(LocalDateTime.now().plusHours(72))
                         .used(false)
                         .build();
 
@@ -100,7 +102,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 rawKey,
                 employee.getRole()
         );
-        log.info("[Onboarding] Dispatched activation key {} to employee email {}", rawKey, employee.getEmail());
+        log.info("[Onboarding] Dispatched activation key to employeeId={}", employee.getId());
     }
 
     @Override
@@ -168,11 +170,13 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee employee = employeeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + id));
 
+        String previousStatus = employee.getStatus();
+        String previousRole = employee.getRole();
         String oldEmail = employee.getEmail();
         String newEmail = employeeDetails.getEmail() != null ? employeeDetails.getEmail().trim().toLowerCase() : null;
 
-        employee.setFirstName(employeeDetails.getFirstName());
-        employee.setLastName(employeeDetails.getLastName());
+        if (employeeDetails.getFirstName() != null) employee.setFirstName(employeeDetails.getFirstName());
+        if (employeeDetails.getLastName() != null) employee.setLastName(employeeDetails.getLastName());
         if (newEmail != null && !newEmail.equalsIgnoreCase(oldEmail)) {
             employee.setEmail(newEmail);
             // Synchronize User table email to prevent user lockout
@@ -181,17 +185,33 @@ public class EmployeeServiceImpl implements EmployeeService {
                 userRepository.save(u);
                 log.info("[Employee Update] Synchronized user email from {} to {}", oldEmail, newEmail);
             });
+            if (oldEmail != null) {
+                jwtUtils.revokeUserTokens(oldEmail.trim().toLowerCase());
+            }
         }
-        employee.setDepartment(employeeDetails.getDepartment());
-        employee.setDesignation(employeeDetails.getDesignation());
-        employee.setRole(employeeDetails.getRole());
-        employee.setPhoneNumber(employeeDetails.getPhoneNumber());
-        employee.setAddress(employeeDetails.getAddress());
-        employee.setEmergencyContactName(employeeDetails.getEmergencyContactName());
-        employee.setEmergencyContactPhone(employeeDetails.getEmergencyContactPhone());
-        employee.setEmploymentType(employeeDetails.getEmploymentType());
-        employee.setStatus(employeeDetails.getStatus());
-        employee.setRelievingDate(employeeDetails.getRelievingDate());
+        if (employeeDetails.getDepartment() != null) employee.setDepartment(employeeDetails.getDepartment());
+        if (employeeDetails.getDesignation() != null) employee.setDesignation(employeeDetails.getDesignation());
+        if (employeeDetails.getRole() != null) {
+            if ("SUPER_ADMIN".equalsIgnoreCase(employeeDetails.getRole()) && !"SUPER_ADMIN".equalsIgnoreCase(previousRole)) {
+                throw new IllegalArgumentException("Cannot assign SUPER_ADMIN role via employee update.");
+            }
+            employee.setRole(employeeDetails.getRole());
+            if (!employeeDetails.getRole().equalsIgnoreCase(previousRole) && employee.getEmail() != null) {
+                String normalizedEmail = employee.getEmail().trim().toLowerCase();
+                userRepository.findByEmail(normalizedEmail).ifPresent(u -> {
+                    u.setRole(employeeDetails.getRole());
+                    userRepository.save(u);
+                });
+                jwtUtils.revokeUserTokens(normalizedEmail);
+            }
+        }
+        if (employeeDetails.getPhoneNumber() != null) employee.setPhoneNumber(employeeDetails.getPhoneNumber());
+        if (employeeDetails.getAddress() != null) employee.setAddress(employeeDetails.getAddress());
+        if (employeeDetails.getEmergencyContactName() != null) employee.setEmergencyContactName(employeeDetails.getEmergencyContactName());
+        if (employeeDetails.getEmergencyContactPhone() != null) employee.setEmergencyContactPhone(employeeDetails.getEmergencyContactPhone());
+        if (employeeDetails.getEmploymentType() != null) employee.setEmploymentType(employeeDetails.getEmploymentType());
+        if (employeeDetails.getStatus() != null) employee.setStatus(employeeDetails.getStatus());
+        if (employeeDetails.getRelievingDate() != null) employee.setRelievingDate(employeeDetails.getRelievingDate());
         if ("TERMINATED".equalsIgnoreCase(employeeDetails.getStatus()) || "INACTIVE".equalsIgnoreCase(employeeDetails.getStatus())) {
             userRepository.findByEmail(employee.getEmail()).ifPresent(u -> {
                 u.setAccountStatus("DEACTIVATED");
@@ -223,7 +243,7 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
 
         // Re-hire reset safeguard: if re-activating a previously terminated employee, wipe old notice/exit dates
-        if (("TERMINATED".equalsIgnoreCase(employee.getStatus()) || "INACTIVE".equalsIgnoreCase(employee.getStatus()))
+        if (("TERMINATED".equalsIgnoreCase(previousStatus) || "INACTIVE".equalsIgnoreCase(previousStatus))
                 && "ACTIVE".equalsIgnoreCase(employeeDetails.getStatus())) {
             employee.setRelievingDate(null);
             employee.setNoticeStartDate(null);
@@ -272,16 +292,11 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Cacheable(value = "employees")
     public List<EmployeeSummaryDto> getAllEmployeesSummary() {
         List<Employee> employees = employeeRepository.findByRoleNotIgnoreCase("SUPER_ADMIN");
+        if (employees.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
         List<Long> employeeIds = employees.stream().map(Employee::getId).toList();
-        java.util.Map<Long, List<String>> authoritiesMap = employeeAuthorityRepository.findByEmployeeIdIn(employeeIds).stream()
-                .collect(Collectors.groupingBy(
-                        EmployeeAuthority::getEmployeeId,
-                        Collectors.mapping(EmployeeAuthority::getAuthority, Collectors.toList())
-                ));
-
-        return employees.stream()
-                .map(e -> mapToSummaryDto(e, authoritiesMap.getOrDefault(e.getId(), java.util.Collections.emptyList())))
-                .collect(Collectors.toList());
+        return mapEmployeesToSummaryDtos(employees, employeeIds);
     }
 
     @Override
@@ -298,14 +313,51 @@ public class EmployeeServiceImpl implements EmployeeService {
             pageResult = employeeRepository.findByRoleNotIgnoreCase("SUPER_ADMIN", pageable);
         }
 
-        List<Long> pageIds = pageResult.getContent().stream().map(Employee::getId).toList();
-        java.util.Map<Long, List<String>> authoritiesMap = employeeAuthorityRepository.findByEmployeeIdIn(pageIds).stream()
+        List<Employee> content = pageResult.getContent();
+        if (content.isEmpty()) {
+            return pageResult.map(e -> mapToSummaryDto(e, java.util.Collections.emptyList()));
+        }
+        List<Long> pageIds = content.stream().map(Employee::getId).toList();
+        java.util.Map<Long, EmployeeSummaryDto> dtoById = mapEmployeesToSummaryDtos(content, pageIds).stream()
+                .collect(Collectors.toMap(EmployeeSummaryDto::getId, d -> d));
+
+        return pageResult.map(e -> dtoById.get(e.getId()));
+    }
+
+    private List<EmployeeSummaryDto> mapEmployeesToSummaryDtos(List<Employee> employees, List<Long> employeeIds) {
+        LocalDate today = LocalDate.now();
+        int currentYear = today.getYear();
+
+        java.util.Map<Long, List<String>> authoritiesMap = employeeAuthorityRepository.findByEmployeeIdIn(employeeIds).stream()
                 .collect(Collectors.groupingBy(
                         EmployeeAuthority::getEmployeeId,
                         Collectors.mapping(EmployeeAuthority::getAuthority, Collectors.toList())
                 ));
 
-        return pageResult.map(e -> mapToSummaryDto(e, authoritiesMap.getOrDefault(e.getId(), java.util.Collections.emptyList())));
+        java.util.Set<Long> approvedLeaveEmpIds = new java.util.HashSet<>(
+                leaveRequestRepository.findEmployeeIdsOnApprovedLeave(employeeIds, today)
+        );
+
+        java.util.Map<Long, Attendance> attendanceMap = attendanceRepository.findByEmployeeIdInAndDate(employeeIds, today).stream()
+                .collect(Collectors.toMap(Attendance::getEmployeeId, a -> a, (a, b) -> a));
+
+        java.util.Map<Long, Integer> leaveBalanceMap = leaveBalanceRepository.findByEmployeeIdInAndYear(employeeIds, currentYear).stream()
+                .collect(Collectors.toMap(
+                        com.example.hr_management_backend.features.leaves.model.LeaveBalance::getEmployeeId,
+                        lb -> (int) (lb.getCasualLeaveRemaining() + lb.getSickLeaveRemaining() + lb.getEarnedLeaveRemaining()),
+                        (a, b) -> a
+                ));
+
+        return employees.stream()
+                .map(e -> mapToSummaryDto(
+                        e,
+                        authoritiesMap.getOrDefault(e.getId(), java.util.Collections.emptyList()),
+                        approvedLeaveEmpIds,
+                        attendanceMap,
+                        leaveBalanceMap,
+                        today
+                ))
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -429,6 +481,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
     public void deleteEmployee(Long id) {
         employeeRepository.findById(id).ifPresent(emp -> {
+            jwtUtils.revokeUserTokens(emp.getEmail());
             userRepository.findByEmail(emp.getEmail()).ifPresent(u -> {
                 u.setAccountStatus("DEACTIVATED");
                 userRepository.save(u);
@@ -467,15 +520,53 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     private EmployeeSummaryDto mapToSummaryDto(Employee employee, List<String> authorities) {
+        LocalDate today = LocalDate.now();
+        String todayStatus = computeTodayStatus(employee);
+        int leaveBalance = computeLeaveBalance(employee.getId());
+        return buildSummaryDto(employee, authorities, todayStatus, leaveBalance, today);
+    }
+
+    private EmployeeSummaryDto mapToSummaryDto(
+            Employee employee,
+            List<String> authorities,
+            java.util.Set<Long> approvedLeaveEmpIds,
+            java.util.Map<Long, Attendance> attendanceMap,
+            java.util.Map<Long, Integer> leaveBalanceMap,
+            LocalDate today) {
+        String todayStatus;
+        if (Boolean.FALSE.equals(employee.getIsAttendanceTracked())) {
+            todayStatus = "EXEMPT";
+        } else if (approvedLeaveEmpIds.contains(employee.getId())) {
+            todayStatus = "ON_LEAVE";
+        } else {
+            Attendance att = attendanceMap.get(employee.getId());
+            if (att != null) {
+                String s = att.getStatus();
+                if ("PRESENT".equalsIgnoreCase(s) || "LATE".equalsIgnoreCase(s) || "ON_LEAVE".equalsIgnoreCase(s)) {
+                    todayStatus = s.toUpperCase();
+                } else {
+                    todayStatus = "ABSENT";
+                }
+            } else {
+                todayStatus = "ABSENT";
+            }
+        }
+        int leaveBalance = leaveBalanceMap.getOrDefault(employee.getId(), 14);
+        return buildSummaryDto(employee, authorities, todayStatus, leaveBalance, today);
+    }
+
+    private EmployeeSummaryDto buildSummaryDto(
+            Employee employee,
+            List<String> authorities,
+            String todayStatus,
+            int leaveBalance,
+            LocalDate today) {
         String managerName = null;
         Long managerId = null;
         if (employee.getManager() != null) {
             managerId = employee.getManager().getId();
             managerName = employee.getManager().getFirstName() + " " + employee.getManager().getLastName();
         }
-
-        String todayStatus = computeTodayStatus(employee);
-        LocalDate today = LocalDate.now();
 
         return EmployeeSummaryDto.builder()
                 .id(employee.getId())
@@ -512,7 +603,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .managerName(managerName)
                 .todayAttendanceStatus(todayStatus)
                 .todayAttendanceStatusFormatted(TextFormatter.formatStatus(todayStatus))
-                .leaveBalance(computeLeaveBalance(employee.getId()))
+                .leaveBalance(leaveBalance)
                 .profilePictureUrl(employee.getProfilePictureUrl())
                 .authorities(authorities != null ? authorities : java.util.Collections.emptyList())
                 .build();
@@ -640,6 +731,8 @@ public class EmployeeServiceImpl implements EmployeeService {
                     .toList();
             employeeAuthorityRepository.saveAll(authoritiesToSave);
         }
+
+        jwtUtils.revokeUserTokens(employee.getEmail());
 
         log.info("Elevated role/authorities for employeeId={} (email={}) by actor={}. FunctionalRole={}, SystemRole={}, authorities={}",
                 employeeId, employee.getEmail(), actorEmail, employee.getRole(), employee.getSystemRole(), dto.getAuthorities());

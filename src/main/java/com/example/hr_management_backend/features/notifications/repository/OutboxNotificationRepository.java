@@ -16,7 +16,7 @@ import java.util.List;
 @Repository
 public interface OutboxNotificationRepository extends JpaRepository<OutboxNotification, Long> {
 
-    @Query("SELECT o FROM OutboxNotification o WHERE (o.status = :status OR (o.status = com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING AND o.createdAt < :staleThreshold)) AND o.scheduledAt <= :now ORDER BY o.scheduledAt ASC")
+    @Query("SELECT o FROM OutboxNotification o WHERE (o.status = :status OR (o.status = com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING AND o.processingStartedAt < :staleThreshold)) AND o.scheduledAt <= :now ORDER BY o.scheduledAt ASC")
     List<OutboxNotification> findDueNotifications(
             @Param("status") OutboxStatus status,
             @Param("now") LocalDateTime now,
@@ -33,7 +33,20 @@ public interface OutboxNotificationRepository extends JpaRepository<OutboxNotifi
             @Param("expectedStatus") OutboxStatus expectedStatus
     );
 
+    @Transactional
+    @Modifying
+    @Query("UPDATE OutboxNotification o SET o.status = com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING, o.processingStartedAt = :now WHERE o.id = :id AND (o.status = com.example.hr_management_backend.features.notifications.model.OutboxStatus.PENDING OR (o.status = com.example.hr_management_backend.features.notifications.model.OutboxStatus.PROCESSING AND o.processingStartedAt < :staleThreshold))")
+    int claimNotification(
+            @Param("id") Long id,
+            @Param("now") LocalDateTime now,
+            @Param("staleThreshold") LocalDateTime staleThreshold
+    );
+
     List<OutboxNotification> findByBannerId(Long bannerId);
 
     void deleteByBannerId(Long bannerId);
+
+    @Modifying
+    @Query("DELETE FROM OutboxNotification o WHERE o.bannerId IN :bannerIds")
+    void deleteByBannerIdIn(@Param("bannerIds") java.util.Collection<Long> bannerIds);
 }

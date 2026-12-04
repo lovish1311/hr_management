@@ -33,6 +33,7 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
     private final WordDictionaryService wordDictionaryService;
     private final EmployeeRepository employeeRepository;
     private final DrawGuessWebSocketSessionManager sessionManager;
+    private final com.example.hr_management_backend.features.games.service.CompanyGameService companyGameService;
     private final DrawGuessScoringEngine scoringEngine;
 
     private static final int SCHEDULER_CORE_POOL_SIZE = Math.max(8, Runtime.getRuntime().availableProcessors() * 2);
@@ -60,6 +61,10 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
     public DrawGuessRoomResponse createRoom(CreateDrawGuessRoomRequest request, String employeeEmail) {
         Employee host = employeeRepository.findByEmail(employeeEmail)
                 .orElseThrow(() -> new IllegalArgumentException("Host employee not found with email: " + employeeEmail));
+        assertEmployeeActive(host);
+        if (!companyGameService.isGameAvailableForRole("DRAW_AND_GUESS", host.getRole())) {
+            throw new org.springframework.security.access.AccessDeniedException("Draw & Guess is currently disabled or restricted for your role.");
+        }
 
         String roomCode = generateUniqueRoomCode();
 
@@ -115,12 +120,18 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         DrawGuessRoom room = roomRepository.findByRoomCode(roomCode)
                 .orElseThrow(() -> new IllegalArgumentException("Draw & Guess room not found: " + roomCode));
 
-        if (room.getState() == DrawGuessGameState.COMPLETED || room.getState() == DrawGuessGameState.CANCELLED) {
+        if (room.getState() == DrawGuessGameState.COMPLETED
+                || room.getState() == DrawGuessGameState.CANCELLED
+                || room.getState() == DrawGuessGameState.FINAL_RESULTS) {
             throw new IllegalStateException("Room " + roomCode + " is already closed.");
         }
 
         Employee emp = employeeRepository.findByEmail(employeeEmail)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with email: " + employeeEmail));
+        assertEmployeeActive(emp);
+        if (!companyGameService.isGameAvailableForRole("DRAW_AND_GUESS", emp.getRole())) {
+            throw new org.springframework.security.access.AccessDeniedException("Draw & Guess is currently disabled or restricted for your role.");
+        }
 
         Optional<DrawGuessPlayer> existingPlayer = playerRepository.findByRoomCodeAndEmployeeId(roomCode, emp.getId());
         DrawGuessPlayer player;
@@ -466,6 +477,10 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         }
 
         ActiveRoomRuntime runtime = activeRooms.computeIfAbsent(roomCode, ActiveRoomRuntime::new);
+        List<WordOptionDto> offered = runtime.getWordOptions();
+        if (offered != null && !offered.isEmpty() && offered.stream().noneMatch(w -> w.getWord() != null && w.getWord().equalsIgnoreCase(selectedWord.trim()))) {
+            throw new IllegalArgumentException("Selected word must be one of the offered word options.");
+        }
         runtime.cancelAutoPickTask();
         runtime.cancelDrawerDisconnectGraceTask();
         runtime.cancelHintTasks();
@@ -585,7 +600,7 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         ActiveRoomRuntime runtime = activeRooms.get(code);
         if (runtime == null || !runtime.isDrawingActive()) return;
 
-        if (employeeId != null && !employeeId.equals(runtime.getActiveDrawerId())) {
+        if (employeeId == null || !employeeId.equals(runtime.getActiveDrawerId())) {
             log.warn("Blocked non-drawer empId={} from submitting stroke in room {}", employeeId, code);
             return;
         }
@@ -612,7 +627,7 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         ActiveRoomRuntime runtime = activeRooms.get(code);
         if (runtime == null || !runtime.isDrawingActive()) return;
 
-        if (employeeId != null && !employeeId.equals(runtime.getActiveDrawerId())) {
+        if (employeeId == null || !employeeId.equals(runtime.getActiveDrawerId())) {
             log.warn("Blocked non-drawer empId={} from clearing canvas in room {}", employeeId, code);
             return;
         }
@@ -633,7 +648,7 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         ActiveRoomRuntime runtime = activeRooms.get(code);
         if (runtime == null || !runtime.isDrawingActive()) return;
 
-        if (employeeId != null && !employeeId.equals(runtime.getActiveDrawerId())) {
+        if (employeeId == null || !employeeId.equals(runtime.getActiveDrawerId())) {
             log.warn("Blocked non-drawer empId={} from undoing stroke in room {}", employeeId, code);
             return;
         }
@@ -713,6 +728,9 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         }
 
         String normalizedGuess = guess.trim().toLowerCase().replaceAll("[^a-z0-9]", "");
+        if (normalizedGuess.isEmpty()) {
+            return GuessResultDto.builder().roomCode(code).guess(guess).isCorrect(false).isClose(false).build();
+        }
         String normalizedSecret = secretWord.trim().toLowerCase().replaceAll("[^a-z0-9]", "");
 
         if (normalizedGuess.equals(normalizedSecret)) {
@@ -1384,6 +1402,29 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
 
     // --- Active Room Runtime Memory Container ---
 
+    private void assertEmployeeActive(Employee emp) {
+        String status = emp.getStatus() != null ? emp.getStatus().trim().toUpperCase() : "";
+        if (!"ACTIVE".equals(status) && !"PROBATION".equals(status)) {
+            throw new org.springframework.security.access.AccessDeniedException("Only active employees can participate in games.");
+        }
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedRate = 300_000)
+    public void evictStaleRooms() {
+        Instant cutoff = Instant.now().minus(Duration.ofHours(2));
+        activeRooms.entrySet().removeIf(entry -> {
+            ActiveRoomRuntime runtime = entry.getValue();
+            if (runtime.getLastActivityAt().isBefore(cutoff)) {
+                runtime.cancelAutoPickTask();
+                runtime.cancelDrawerDisconnectGraceTask();
+                runtime.cancelHintTasks();
+                log.info("[DrawGuess] Evicted stale in-memory room runtime: {}", entry.getKey());
+                return true;
+            }
+            return false;
+        });
+    }
+
     private static class ActiveRoomRuntime {
         private final String roomCode;
         private String activeWord;
@@ -1393,7 +1434,8 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         private final Set<Integer> revealedIndices = ConcurrentHashMap.newKeySet();
         private final Set<Long> correctGuessers = ConcurrentHashMap.newKeySet();
         private final Map<Long, Integer> guesserPoints = new ConcurrentHashMap<>();
-        private final List<DrawStrokeDto> canvasHistory = new CopyOnWriteArrayList<>();
+        private final Deque<DrawStrokeDto> canvasHistory = new ArrayDeque<>();
+        private volatile Instant lastActivityAt = Instant.now();
         private ScheduledFuture<?> autoPickTask;
         private ScheduledFuture<?> turnTimeoutTask;
 
@@ -1483,26 +1525,37 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         }
 
         public void addStroke(DrawStrokeDto stroke) {
-            if (canvasHistory.size() > 2000) {
-                canvasHistory.remove(0);
+            if (stroke == null) return;
+            if (stroke.getPoints() != null && stroke.getPoints().size() > 500) {
+                stroke.setPoints(new ArrayList<>(stroke.getPoints().subList(0, 500)));
             }
-            canvasHistory.add(stroke);
+            synchronized (canvasHistory) {
+                if (canvasHistory.size() >= 2000) {
+                    canvasHistory.pollFirst();
+                }
+                canvasHistory.addLast(stroke);
+            }
+            this.lastActivityAt = Instant.now();
         }
 
         public void clearCanvas() {
-            canvasHistory.clear();
+            synchronized (canvasHistory) {
+                canvasHistory.clear();
+            }
         }
 
         public String undoLastStroke() {
-            if (canvasHistory.isEmpty()) return null;
-            DrawStrokeDto last = canvasHistory.get(canvasHistory.size() - 1);
-            String lastId = last.getStrokeId();
-            if (lastId != null && !lastId.isBlank()) {
-                canvasHistory.removeIf(s -> lastId.equals(s.getStrokeId()));
-                return lastId;
-            } else {
-                canvasHistory.remove(canvasHistory.size() - 1);
-                return null;
+            synchronized (canvasHistory) {
+                if (canvasHistory.isEmpty()) return null;
+                DrawStrokeDto last = canvasHistory.peekLast();
+                String lastId = last != null ? last.getStrokeId() : null;
+                if (lastId != null && !lastId.isBlank()) {
+                    canvasHistory.removeIf(s -> lastId.equals(s.getStrokeId()));
+                    return lastId;
+                } else {
+                    canvasHistory.pollLast();
+                    return null;
+                }
             }
         }
 
@@ -1557,7 +1610,12 @@ public class DrawGuessGameServiceImpl implements DrawGuessGameService {
         public Set<Integer> getRevealedIndices() { return revealedIndices; }
         public Set<Long> getCorrectGuessers() { return correctGuessers; }
         public Map<Long, Integer> getGuesserPoints() { return guesserPoints; }
-        public List<DrawStrokeDto> getCanvasHistory() { return canvasHistory; }
+        public List<DrawStrokeDto> getCanvasHistory() {
+            synchronized (canvasHistory) {
+                return new ArrayList<>(canvasHistory);
+            }
+        }
+        public Instant getLastActivityAt() { return lastActivityAt; }
         public void setAutoPickTask(ScheduledFuture<?> task) { this.autoPickTask = task; }
         public void setTurnTimeoutTask(ScheduledFuture<?> task) { this.turnTimeoutTask = task; }
         public Instant getTurnStartedAt() { return turnStartedAt; }

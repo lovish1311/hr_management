@@ -17,6 +17,7 @@ public class PayrollSummaryDto {
     private Integer draftCount;
     private Integer verifiedCount;
     private Integer publishedCount;
+    private Integer exemptCount;
 
     private BigDecimal totalGrossOutflow;
     private BigDecimal totalDeductionsOutflow;

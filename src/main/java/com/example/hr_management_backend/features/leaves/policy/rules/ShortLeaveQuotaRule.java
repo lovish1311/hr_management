@@ -76,14 +76,17 @@ public class ShortLeaveQuotaRule implements LeavePolicyRule {
                     long mins = computeDurationMinutes(existing.getStartTime(), existing.getEndTime());
                     totalCombinedMinsToday += mins;
                     String extType = existing.getLeaveType() != null ? existing.getLeaveType().toUpperCase() : "";
-                    if (isReqShort && extType.contains("SHORT")) {
+                    boolean sameCategory = (isReqShort && extType.contains("SHORT"))
+                            || (type.contains("EARLY") && extType.contains("EARLY"))
+                            || (type.contains("LATE") && extType.contains("LATE"));
+                    if (sameCategory) {
                         sameCategoryMinsToday += mins;
                     }
                 }
             }
 
             if ((sameCategoryMinsToday + incomingMinutes) > MAX_DAILY_SHORT_BREAK_MINUTES) {
-                throw new IllegalStateException("Short break duration cannot exceed 120 minutes total on the same day.");
+                throw new IllegalStateException("Same-category time-off duration cannot exceed 120 minutes total on the same day.");
             }
             if ((totalCombinedMinsToday + incomingMinutes) > MAX_DAILY_COMBINED_MINUTES) {
                 throw new IllegalStateException("Combined intra-day permissions cannot exceed 180 minutes on the same day.");

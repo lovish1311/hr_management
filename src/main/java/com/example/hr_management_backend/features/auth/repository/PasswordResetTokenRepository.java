@@ -16,6 +16,7 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     Optional<PasswordResetToken> findFirstByEmailAndTokenHashAndUsedFalseAndExpiresAtAfter(
             String email, String tokenHash, LocalDateTime now);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<PasswordResetToken> findFirstByEmailAndUsedFalseAndExpiresAtAfterOrderByCreatedAtDesc(
             String email, LocalDateTime now);
 

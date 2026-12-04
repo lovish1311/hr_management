@@ -85,12 +85,22 @@ public class CompanyGameServiceImpl implements CompanyGameService {
 
     @Override
     public boolean isGameAvailableForRole(String gameKey, String role) {
+        if (gameKey == null || role == null || role.isBlank()) {
+            return false;
+        }
+        String normalizedRole = role.trim().toUpperCase().replaceFirst("^ROLE_", "");
         return companyGameRepository.findByGameKey(gameKey.toUpperCase())
                 .map(game -> {
                     if (!Boolean.TRUE.equals(game.getIsEnabled())) return false;
                     String roles = game.getAllowedRoles();
                     if (roles == null || roles.isBlank() || roles.equalsIgnoreCase("ALL")) return true;
-                    return roles.contains(role);
+                    java.util.Set<String> allowedSet = java.util.Arrays.stream(roles.split(","))
+                            .map(String::trim)
+                            .filter(s -> !s.isEmpty())
+                            .map(s -> s.toUpperCase().replaceFirst("^ROLE_", ""))
+                            .collect(java.util.stream.Collectors.toSet());
+                    return allowedSet.contains(normalizedRole)
+                            || ("MANAGER".equals(normalizedRole) && allowedSet.contains("EMPLOYEE"));
                 })
                 .orElse(false);
     }

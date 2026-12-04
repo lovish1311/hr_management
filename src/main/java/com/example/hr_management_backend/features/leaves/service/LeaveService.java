@@ -47,6 +47,7 @@ public class LeaveService {
     private final com.example.hr_management_backend.features.email.service.EmailOutboxService emailOutboxService;
     private final LeaveAccrualService leaveAccrualService;
     private final LeaveCarryoverService leaveCarryoverService;
+    private final com.example.hr_management_backend.features.holidays.repository.HolidayRepository holidayRepository;
 
     private String capturePolicySnapshot() {
         try {
@@ -141,7 +142,7 @@ public class LeaveService {
             if (row != null && row.length >= 2 && row[0] != null && row[1] != null) {
                 String type = ((String) row[0]).toUpperCase().replace("_LEAVE", "");
                 Double val = ((Number) row[1]).doubleValue();
-                pendingMap.put(type, val);
+                pendingMap.merge(type, val, Double::sum);
             }
         }
 
@@ -321,6 +322,11 @@ public class LeaveService {
             request.setLeaveType("CASUAL");
         }
 
+        // PESSIMISTIC LOCK: Serialize all leave validations, overlap checks, and balance creation per employee
+        if (request.getEmployeeId() != null) {
+            employeeRepository.findByIdForUpdate(request.getEmployeeId());
+        }
+
         // Execute pluggable LeavePolicyEngine rules
         leavePolicyEngine.validateRequest(request, employee);
         leavePolicyEngine.computeDeductions(request);
@@ -342,7 +348,9 @@ public class LeaveService {
                 // Check if special leave type exists in dynamic EmployeeLeaveQuota table with PESSIMISTIC_WRITE lock
                 var specialQuota = employeeLeaveQuotaRepository.findByEmployeeIdAndYearAndLeaveTypeForUpdate(request.getEmployeeId(), currentYear, reqType);
                 if (specialQuota.isPresent()) {
-                    remaining = specialQuota.get().getRemaining();
+                    Double pendingForType = leaveRequestRepository.sumPendingLeaves(request.getEmployeeId(), reqType, currentYear);
+                    double pendingDays = pendingForType != null ? pendingForType : 0.0;
+                    remaining = Math.max(0.0, specialQuota.get().getRemaining() - pendingDays);
                 } else if (isDynamicQuotaType(reqType)) {
                     remaining = 0.0;
                 } else {
@@ -355,9 +363,10 @@ public class LeaveService {
                     remaining = switch (normType) {
                         case "SICK" -> balance.getSickLeaveRemaining();
                         case "EARNED" -> {
-                            // If leave dates fall strictly after March 31st, carried forward leaves cannot be used
+                            // If any part of the leave falls strictly after March 31st, carried forward leaves cannot be used
                             LocalDate expiry = balance.getEffectiveCarriedForwardExpiryDate();
-                            if (request.getStartDate().isAfter(expiry)) {
+                            if (request.getStartDate().isAfter(expiry)
+                                    || (request.getEndDate() != null && request.getEndDate().isAfter(expiry))) {
                                 yield balance.getCurrentYearEarnedLeaveRemaining();
                             } else {
                                 yield balance.getEarnedLeaveRemaining();
@@ -428,7 +437,11 @@ public class LeaveService {
                 .orElseThrow(() -> new RuntimeException("Leave request not found with id: " + requestId));
 
         String previousStatus = request.getStatus() != null ? request.getStatus().toUpperCase() : "PENDING";
-        String newStatus = status.toUpperCase();
+        String newStatus = status != null ? status.toUpperCase() : "";
+
+        if (!java.util.Set.of("APPROVED", "REJECTED", "CANCELLED").contains(newStatus)) {
+            throw new IllegalArgumentException("Invalid target leave status: " + status);
+        }
 
         if (previousStatus.equals(newStatus)) {
             return request;
@@ -586,6 +599,7 @@ public class LeaveService {
                     saved.getEmployeeId(),
                     saved.getStartDate(),
                     saved.getEndDate(),
+                    saved.getTotalDays(),
                     saved.getLeaveType()
             ));
         } else if (("REJECTED".equalsIgnoreCase(saved.getStatus()) || "CANCELLED".equalsIgnoreCase(saved.getStatus()))
@@ -705,7 +719,7 @@ public class LeaveService {
 
     @Transactional
     @CacheEvict(value = "leave_balances", allEntries = true)
-    public void bulkGrantLeaves(String leaveType, int grantDays, List<Long> excludedEmployeeIds) {
+    public void bulkGrantLeaves(String leaveType, double grantDays, List<Long> excludedEmployeeIds) {
         int currentYear = LocalDate.now().getYear();
         List<Employee> employees = employeeRepository.findAll();
         List<Long> exclusions = (excludedEmployeeIds != null) ? excludedEmployeeIds : List.of();
@@ -715,6 +729,9 @@ public class LeaveService {
 
         List<LeaveBalance> balancesToSave = new ArrayList<>();
         for (Employee emp : employees) {
+            if ("TERMINATED".equalsIgnoreCase(emp.getStatus())) {
+                continue;
+            }
             if (exclusions.contains(emp.getId())) {
                 log.info("Skipping bulk leave grant for excluded employee: {} (ID: {})", emp.getFirstName() + " " + emp.getLastName(), emp.getId());
                 continue;
@@ -754,7 +771,7 @@ public class LeaveService {
             throw new IllegalArgumentException("Leave requests cannot span across calendar years (Dec 31 / Jan 1). Please submit two separate requests for each respective year.");
         }
 
-        String onBehalfType = request.getLeaveType() != null ? request.getLeaveType().toUpperCase().replaceAll("[ -]", "_") : "";
+        String onBehalfType = request.getLeaveType() != null ? request.getLeaveType().toUpperCase().replaceAll("[\\s\\-_]+", "_") : "";
         boolean isTimeBased = onBehalfType.contains("SHORT_BREAK") || onBehalfType.contains("SHORT_LEAVE")
                 || onBehalfType.contains("EARLY_OUT") || onBehalfType.contains("EARLY_LEAVE") || onBehalfType.contains("LATE_ARRIVAL");
         request.setIsTimeBased(isTimeBased);
@@ -763,6 +780,9 @@ public class LeaveService {
         double daysToApply = isTimeBased ? 0.0 : computeTotalDays(
                 request.getStartDate(), request.getEndDate(),
                 request.getStartSession(), request.getEndSession(), request.getTotalDays());
+        if (!isTimeBased && daysToApply <= 0.0) {
+            throw new IllegalStateException("Leave request contains no working days (weekends/holidays only).");
+        }
         request.setTotalDays(daysToApply);
 
         // Explicitly stamp normalized sessions for half-day requests
@@ -776,8 +796,13 @@ public class LeaveService {
             }
         }
 
-        // Execute pluggable LeavePolicyEngine rules
-        Employee emp = employeeRepository.findById(request.getEmployeeId()).orElse(null);
+        if (request.getEmployeeId() == null) {
+            throw new IllegalArgumentException("Employee ID is required.");
+        }
+        // Execute pluggable LeavePolicyEngine rules under employee pessimistic lock
+        Employee emp = employeeRepository.findByIdForUpdate(request.getEmployeeId())
+                .orElseThrow(() -> new com.example.hr_management_backend.core.exception.ResourceNotFoundException(
+                        "Employee not found with id: " + request.getEmployeeId()));
         leavePolicyEngine.validateRequest(request, emp);
 
         if (request.getLeaveType() == null || request.getLeaveType().isBlank()) {
@@ -856,6 +881,7 @@ public class LeaveService {
                 saved.getEmployeeId(),
                 saved.getStartDate(),
                 saved.getEndDate(),
+                saved.getTotalDays(),
                 saved.getLeaveType()
         ));
 
@@ -898,7 +924,7 @@ public class LeaveService {
             }
 
             String type = request.getLeaveType() != null ? request.getLeaveType().toUpperCase() : "";
-            boolean isTimeBased = type.contains("SHORT") || type.contains("EARLY");
+            boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased()) || type.contains("SHORT") || type.contains("EARLY") || type.contains("LATE");
 
             if (!isTimeBased) {
                 int year = request.getStartDate().getYear();
@@ -1204,6 +1230,26 @@ public class LeaveService {
     double computeTotalDays(LocalDate start, LocalDate end, String startSession, String endSession, Double clientTotalDays) {
         if (start == null || end == null) return 1.0;
 
+        java.util.Set<LocalDate> holidayDates = holidayRepository.findActiveGeneralHolidaysBetween(start, end)
+                .stream()
+                .map(com.example.hr_management_backend.features.holidays.model.Holiday::getDate)
+                .collect(java.util.stream.Collectors.toSet());
+
+        long workingDays = 0;
+        LocalDate d = start;
+        while (!d.isAfter(end)) {
+            boolean isWeekend = d.getDayOfWeek() == java.time.DayOfWeek.SATURDAY
+                    || d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY;
+            if (!isWeekend && !holidayDates.contains(d)) {
+                workingDays++;
+            }
+            d = d.plusDays(1);
+        }
+
+        if (workingDays == 0) {
+            return 0.0;
+        }
+
         if (start.equals(end)) {
             boolean isS1 = isSession1(startSession) || isSession1(endSession);
             boolean isS2 = isSession2(startSession) || isSession2(endSession);
@@ -1221,14 +1267,20 @@ public class LeaveService {
             return 1.0; // Unspecified default = full day
         }
 
-        boolean startsS2 = isSession2(startSession) && !isSession1(startSession);
-        boolean endsS1 = isSession1(endSession) && !isSession2(endSession);
+        boolean startIsWorking = start.getDayOfWeek() != java.time.DayOfWeek.SATURDAY
+                && start.getDayOfWeek() != java.time.DayOfWeek.SUNDAY
+                && !holidayDates.contains(start);
+        boolean endIsWorking = end.getDayOfWeek() != java.time.DayOfWeek.SATURDAY
+                && end.getDayOfWeek() != java.time.DayOfWeek.SUNDAY
+                && !holidayDates.contains(end);
 
-        long rawDays = ChronoUnit.DAYS.between(start, end) + 1;
+        boolean startsS2 = startIsWorking && isSession2(startSession) && !isSession1(startSession);
+        boolean endsS1 = endIsWorking && isSession1(endSession) && !isSession2(endSession);
+
         double adjustment = 0.0;
         if (startsS2) adjustment -= 0.5;  // starts at afternoon, loses half a day
         if (endsS1) adjustment -= 0.5;    // ends at morning, loses half a day
-        return Math.max(0.5, rawDays + adjustment);
+        return Math.max(0.5, workingDays + adjustment);
     }
 
     private LocalDate[] computeCycleDateRange(LocalDate requestDate, String cycle) {
@@ -1350,6 +1402,9 @@ public class LeaveService {
         // Two-Phase Workflow for APPROVED leaves:
         if ("APPROVED".equals(oldStatus)) {
             if (!isManagerOrAdmin) {
+                if (request.getStartDate() != null && request.getStartDate().isBefore(LocalDate.now())) {
+                    throw new IllegalStateException("Past approved leaves cannot be cancelled by employees. Please contact HR.");
+                }
                 // Employee self-initiating cancellation on an already APPROVED leave:
                 // Cannot cancel directly and cannot self-refund used days! Must submit a Cancellation Request.
                 request.setStatus("CANCEL_REQUESTED");
@@ -1389,11 +1444,9 @@ public class LeaveService {
         LeaveRequest saved = leaveRequestRepository.save(request);
 
         leavePolicyEngine.handleStatusChange(saved, oldStatus, "CANCELLED");
-        if (!Boolean.TRUE.equals(saved.getIsTimeBased())) {
-            eventPublisher.publishEvent(new com.example.hr_management_backend.features.leaves.event.LeaveWithdrawnEvent(
-                    saved.getEmployeeId(), saved.getStartDate(), saved.getEndDate(), saved.getLeaveType()
-            ));
-        }
+        eventPublisher.publishEvent(new com.example.hr_management_backend.features.leaves.event.LeaveWithdrawnEvent(
+                saved.getEmployeeId(), saved.getStartDate(), saved.getEndDate(), saved.getLeaveType()
+        ));
 
         return saved;
     }

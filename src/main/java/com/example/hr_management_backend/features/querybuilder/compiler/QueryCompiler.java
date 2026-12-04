@@ -29,6 +29,10 @@ public class QueryCompiler {
     }
 
     public CompiledQuery compile(QueryRequestDto request) {
+        return compile(request, 500);
+    }
+
+    public CompiledQuery compile(QueryRequestDto request, int maxPageSize) {
         String rootEntity = request.getRootEntity() != null ? request.getRootEntity().toUpperCase() : "EMPLOYEE";
         MapSqlParameterSource params = new MapSqlParameterSource();
         AtomicInteger paramIdx = new AtomicInteger(0);
@@ -53,6 +57,38 @@ public class QueryCompiler {
             QueryMetadataService.FieldDefinition sortDef = metadataService.getField(request.getSortBy());
             if (sortDef != null) {
                 referencedAliases.add(sortDef.getTableAlias());
+            }
+        }
+
+        // Security guard: enforce payroll column/entity authorization and manager row-level scoping
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean canAccessPayroll = false;
+        boolean isGlobalHrOrAdmin = false;
+        boolean isManager = false;
+        Long callerEmpId = null;
+
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName())) {
+            for (org.springframework.security.core.GrantedAuthority ga : auth.getAuthorities()) {
+                String a = ga.getAuthority();
+                if ("ROLE_SUPER_ADMIN".equals(a) || "ROLE_ADMIN".equals(a) || "ROLE_HR".equals(a)) {
+                    isGlobalHrOrAdmin = true;
+                    canAccessPayroll = true;
+                } else if ("PAYROLL_MANAGE".equals(a)) {
+                    canAccessPayroll = true;
+                } else if ("ROLE_MANAGER".equals(a)) {
+                    isManager = true;
+                }
+            }
+            if (auth.getPrincipal() instanceof com.example.hr_management_backend.core.security.UserPrincipal up) {
+                callerEmpId = up.getEmployeeId();
+            }
+        }
+
+        if (auth != null && auth.isAuthenticated() && !canAccessPayroll) {
+            if ("PAYROLL".equalsIgnoreCase(rootEntity) || referencedAliases.contains("p")) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Access denied: payroll data requires HR, Admin, or PAYROLL_MANAGE authority");
             }
         }
 
@@ -147,9 +183,19 @@ public class QueryCompiler {
 
         // 4. WHERE Clause compiled from AST FilterGroup
         String whereClause = compileFilterGroup(request.getFilterGroup(), params, paramIdx);
+        if (auth != null && auth.isAuthenticated() && !isGlobalHrOrAdmin && isManager && callerEmpId != null) {
+            String managerScope = "(e.manager_id = :_callerManagerId OR e.id = :_callerManagerId)";
+            params.addValue("_callerManagerId", callerEmpId);
+            whereClause = (whereClause != null && !whereClause.isBlank())
+                    ? "(" + whereClause + ") AND " + managerScope
+                    : managerScope;
+        }
         String wherePart = (whereClause != null && !whereClause.isBlank()) ? "WHERE " + whereClause : "";
 
         // 5. ORDER BY Clause (Guarded for PostgreSQL SELECT DISTINCT compatibility)
+        if (requiresDistinct) {
+            selectColsBuilder.append(", ").append(rootPk).append(" AS _root_pk");
+        }
         String sortPart;
         if (request.getSortBy() != null) {
             QueryMetadataService.FieldDefinition sortDef = metadataService.getField(request.getSortBy());
@@ -158,18 +204,19 @@ public class QueryCompiler {
                 if (requiresDistinct && !selectedFieldIds.contains(request.getSortBy())) {
                     selectColsBuilder.append(", ").append(sortDef.getSqlExpression()).append(" AS sort_col");
                 }
-                sortPart = "ORDER BY " + sortDef.getSqlExpression() + " " + dir + " NULLS LAST";
+                sortPart = "ORDER BY " + sortDef.getSqlExpression() + " " + dir + " NULLS LAST, " + rootPk + " ASC";
             } else {
-                sortPart = requiresDistinct ? "ORDER BY col_0 ASC" : "ORDER BY e.id ASC";
+                sortPart = "ORDER BY " + rootPk + " ASC";
             }
         } else {
-            sortPart = requiresDistinct ? "ORDER BY col_0 ASC" : "ORDER BY e.id ASC";
+            sortPart = "ORDER BY " + rootPk + " ASC";
         }
 
         // 6. Assemble Full Queries
         int page = (request.getPage() != null && request.getPage() >= 0) ? request.getPage() : 0;
         int rawPageSize = (request.getPageSize() != null && request.getPageSize() > 0) ? request.getPageSize() : 50;
-        int pageSize = Math.min(rawPageSize, 500); // Production guard: Cap preview rows at 500 to prevent OOM
+        int effectiveMax = maxPageSize > 0 ? maxPageSize : 500;
+        int pageSize = Math.min(rawPageSize, effectiveMax);
 
         String distinctPrefix = requiresDistinct ? "DISTINCT " : "";
         String selectSql = String.format("SELECT %s%s %s %s %s LIMIT :limit OFFSET :offset",
@@ -179,8 +226,9 @@ public class QueryCompiler {
                 ? String.format("SELECT COUNT(DISTINCT %s) %s %s", rootPk, fromBuilder, wherePart)
                 : String.format("SELECT COUNT(*) %s %s", fromBuilder, wherePart);
 
+        long offset = (long) page * pageSize;
         params.addValue("limit", pageSize);
-        params.addValue("offset", page * pageSize);
+        params.addValue("offset", offset);
 
         return CompiledQuery.builder()
                 .selectSql(selectSql)
@@ -348,7 +396,7 @@ public class QueryCompiler {
                     return val;
             }
         } catch (Exception e) {
-            return val;
+            throw new IllegalArgumentException("Invalid " + dataType + " filter value: '" + raw + "'", e);
         }
     }
 }

@@ -19,4 +19,6 @@ public interface HolidayListRepository extends JpaRepository<HolidayList, Long> 
     boolean existsByYearAndName(Integer year, String name);
 
     boolean existsByYearAndNameAndIdNot(Integer year, String name, Long id);
+
+    boolean existsByYearAndApplicableGroup(Integer year, String applicableGroup);
 }

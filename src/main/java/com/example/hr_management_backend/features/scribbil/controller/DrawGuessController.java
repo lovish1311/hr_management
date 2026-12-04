@@ -22,7 +22,7 @@ public class DrawGuessController {
 
     @PostMapping("/rooms")
     public ResponseEntity<DrawGuessRoomResponse> createRoom(
-            @RequestBody CreateDrawGuessRoomRequest request,
+            @jakarta.validation.Valid @RequestBody CreateDrawGuessRoomRequest request,
             Authentication authentication) {
         DrawGuessRoomResponse response = gameService.createRoom(request, authentication.getName());
         return ResponseEntity.ok(response);
@@ -30,7 +30,7 @@ public class DrawGuessController {
 
     @PostMapping("/rooms/join")
     public ResponseEntity<DrawGuessRoomResponse> joinRoom(
-            @RequestBody JoinDrawGuessRoomRequest request,
+            @jakarta.validation.Valid @RequestBody JoinDrawGuessRoomRequest request,
             Authentication authentication) {
         DrawGuessRoomResponse response = gameService.joinRoom(request, authentication.getName());
         return ResponseEntity.ok(response);
@@ -63,7 +63,7 @@ public class DrawGuessController {
     @PostMapping("/rooms/{roomCode}/restart")
     public ResponseEntity<Map<String, String>> restartGame(
             @PathVariable String roomCode,
-            @RequestBody(required = false) RestartDrawGuessRoomRequest request,
+            @jakarta.validation.Valid @RequestBody(required = false) RestartDrawGuessRoomRequest request,
             Authentication authentication) {
         gameService.restartGame(roomCode, request, authentication.getName());
         return ResponseEntity.ok(Map.of("message", "Game restarting"));
@@ -72,21 +72,26 @@ public class DrawGuessController {
     @PostMapping("/rooms/{roomCode}/select-word")
     public ResponseEntity<Map<String, String>> selectWord(
             @PathVariable String roomCode,
-            @RequestBody Map<String, String> body,
+            @jakarta.validation.Valid @RequestBody WordSelectionRequest body,
             Authentication authentication) {
-        String word = body.get("word");
-        gameService.selectWord(roomCode, word, authentication.getName());
+        gameService.selectWord(roomCode, body.getWord(), authentication.getName());
         return ResponseEntity.ok(Map.of("message", "Word selected"));
     }
 
     @PostMapping("/rooms/{roomCode}/guess")
     public ResponseEntity<GuessResultDto> submitGuess(
             @PathVariable String roomCode,
-            @RequestBody Map<String, String> body,
+            @jakarta.validation.Valid @RequestBody GuessSubmissionDto body,
             Authentication authentication) {
-        String guess = body.get("guess");
-        GuessResultDto result = gameService.submitGuess(roomCode, guess, authentication.getName());
+        GuessResultDto result = gameService.submitGuess(roomCode, body.getGuess(), authentication.getName());
         return ResponseEntity.ok(result);
+    }
+
+    @lombok.Data
+    public static class WordSelectionRequest {
+        @jakarta.validation.constraints.NotBlank(message = "Word cannot be blank")
+        @jakarta.validation.constraints.Size(max = 100, message = "Word must not exceed 100 characters")
+        private String word;
     }
 
     @GetMapping("/categories")

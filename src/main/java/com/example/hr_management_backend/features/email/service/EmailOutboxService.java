@@ -19,6 +19,15 @@ public class EmailOutboxService {
 
     @Transactional
     public EmailOutbox queueEmail(String recipient, String subject, String htmlBody) {
+        if (recipient == null || recipient.isBlank()) {
+            throw new IllegalArgumentException("Email recipient must not be blank");
+        }
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("Email subject must not be blank");
+        }
+        if (htmlBody == null || htmlBody.isBlank()) {
+            throw new IllegalArgumentException("Email body must not be blank");
+        }
         EmailOutbox outbox = EmailOutbox.builder()
                 .recipient(recipient)
                 .subject(subject)
@@ -29,7 +38,7 @@ public class EmailOutboxService {
                 .build();
 
         EmailOutbox saved = outboxRepository.save(outbox);
-        log.info("[Outbox] Queued email #{} for recipient: {}, Subject: {}", saved.getId(), recipient, subject);
+        log.info("[Outbox] Queued email #{}", saved.getId());
 
         // Trigger non-blocking async dispatch only AFTER database transaction commits
         if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -56,9 +65,11 @@ public class EmailOutboxService {
         return saved;
     }
 
+    @Transactional
     public void sendPasswordResetOtp(String recipient, String recipientName, String otpCode) {
-        String name = recipientName != null && !recipientName.isBlank() ? recipientName : "Employee";
-        String subject = "Your Password Reset Code: " + otpCode + " - HR Management";
+        String name = org.springframework.web.util.HtmlUtils.htmlEscape(
+                recipientName != null && !recipientName.isBlank() ? recipientName : "Employee");
+        String subject = "Your Password Reset Code - HR Management";
         String html = """
                 <!DOCTYPE html>
                 <html>
@@ -107,6 +118,7 @@ public class EmailOutboxService {
         queueEmail(recipient, subject, html);
     }
 
+    @Transactional
     public void sendEmployeeActivationKey(String recipient, String recipientName, String activationKey, String tempLoginRole) {
         String name = recipientName != null && !recipientName.isBlank() ? recipientName : "New Team Member";
         String subject = "Welcome to the Team! Set Up Your HR Account";
@@ -162,11 +174,16 @@ public class EmailOutboxService {
                   </table>
                 </body>
                 </html>
-                """.formatted(name, tempLoginRole != null ? tempLoginRole : "EMPLOYEE", recipient, activationKey);
+                """.formatted(
+                        org.springframework.web.util.HtmlUtils.htmlEscape(name),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(tempLoginRole != null ? tempLoginRole : "EMPLOYEE"),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(recipient != null ? recipient : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(activationKey != null ? activationKey : ""));
 
         queueEmail(recipient, subject, html);
     }
 
+    @Transactional
     public void sendLeaveAppliedNotification(String managerEmail, String managerName, String employeeName, String leaveType, String startDate, String endDate, String reason) {
         String subject = "New Leave Application: " + employeeName + " (" + leaveType + ")";
         String html = """
@@ -198,11 +215,18 @@ public class EmailOutboxService {
                   </table>
                 </body>
                 </html>
-                """.formatted(managerName != null ? managerName : "Manager", employeeName, leaveType, startDate, endDate, reason != null ? reason : "None provided");
+                """.formatted(
+                        org.springframework.web.util.HtmlUtils.htmlEscape(managerName != null ? managerName : "Manager"),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(employeeName != null ? employeeName : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(leaveType != null ? leaveType : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(startDate != null ? startDate : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(endDate != null ? endDate : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(reason != null ? reason : "None provided"));
 
         queueEmail(managerEmail, subject, html);
     }
 
+    @Transactional
     public void sendLeaveDecisionNotification(String employeeEmail, String employeeName, String leaveType, String startDate, String endDate, String status, String managerComments) {
         boolean isApproved = "APPROVED".equalsIgnoreCase(status);
         String subject = "Leave Request " + (isApproved ? "Approved" : "Rejected") + ": " + startDate + " to " + endDate;
@@ -233,8 +257,15 @@ public class EmailOutboxService {
                   </table>
                 </body>
                 </html>
-                """.formatted(badgeColor, status, status, employeeName, leaveType, startDate, endDate, status,
-                managerComments != null && !managerComments.isBlank() ? "<p style='color: #475569;'><strong>Notes:</strong> " + managerComments + "</p>" : "");
+                """.formatted(badgeColor,
+                        org.springframework.web.util.HtmlUtils.htmlEscape(status != null ? status : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(status != null ? status : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(employeeName != null ? employeeName : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(leaveType != null ? leaveType : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(startDate != null ? startDate : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(endDate != null ? endDate : ""),
+                        org.springframework.web.util.HtmlUtils.htmlEscape(status != null ? status : ""),
+                managerComments != null && !managerComments.isBlank() ? "<p style='color: #475569;'><strong>Notes:</strong> " + org.springframework.web.util.HtmlUtils.htmlEscape(managerComments) + "</p>" : "");
 
         queueEmail(employeeEmail, subject, html);
     }

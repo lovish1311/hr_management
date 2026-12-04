@@ -29,6 +29,34 @@ public class AttendanceSecurity {
     }
 
     /**
+     * Checks if the authenticated caller can view the target employee's attendance:
+     * allowed for SUPER_ADMIN/ADMIN/HR, self, or direct manager of the target employee.
+     */
+    public boolean canViewEmployee(Authentication authentication, Long targetEmployeeId) {
+        if (authentication == null || targetEmployeeId == null) {
+            return false;
+        }
+        boolean isGlobalPrivileged = authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(a -> a.equals("ROLE_SUPER_ADMIN") || a.equals("ROLE_ADMIN") || a.equals("ROLE_HR"));
+        if (isGlobalPrivileged || isSelf(authentication, targetEmployeeId)) {
+            return true;
+        }
+        boolean isManager = authentication.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(a -> a.equals("ROLE_MANAGER"));
+        if (!isManager) {
+            return false;
+        }
+        String callerEmail = authentication.getName();
+        return employeeRepository.findById(targetEmployeeId)
+                .map(emp -> emp.getManager() != null
+                        && emp.getManager().getEmail() != null
+                        && emp.getManager().getEmail().equalsIgnoreCase(callerEmail))
+                .orElse(false);
+    }
+
+    /**
      * Finds the employee ID associated with the authenticated principal.
      */
     public Long getAuthenticatedEmployeeId(Authentication authentication) {

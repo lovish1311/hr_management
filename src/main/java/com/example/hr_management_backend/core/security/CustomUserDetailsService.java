@@ -69,16 +69,17 @@ public class CustomUserDetailsService implements UserDetailsService {
                     throw new org.springframework.security.authentication.DisabledException(
                             "Your employment has ended and this account has been deactivated. Please contact HR."
                     );
-                } else if ("NOTICE_PERIOD".equalsIgnoreCase(emp.getStatus())
-                        && emp.getRelievingDate() != null
-                        && java.time.LocalDate.now().isAfter(emp.getRelievingDate())) {
-                    emp.setStatus("TERMINATED");
-                    employeeRepository.save(emp);
-                    user.setAccountStatus("DEACTIVATED");
-                    userRepository.save(user);
-                    throw new org.springframework.security.authentication.DisabledException(
-                            "Notice period concluded on " + emp.getRelievingDate() + ". Account has been deactivated."
-                    );
+                } else if ("NOTICE_PERIOD".equalsIgnoreCase(emp.getStatus())) {
+                    java.time.LocalDate effectiveEnd = emp.getRelievingDate() != null ? emp.getRelievingDate() : emp.getNoticeEndDate();
+                    if (effectiveEnd != null && java.time.LocalDate.now().isAfter(effectiveEnd)) {
+                        emp.setStatus("TERMINATED");
+                        employeeRepository.save(emp);
+                        user.setAccountStatus("DEACTIVATED");
+                        userRepository.save(user);
+                        throw new org.springframework.security.authentication.DisabledException(
+                                "Notice period concluded on " + effectiveEnd + ". Account has been deactivated."
+                        );
+                    }
                 }
             }
 

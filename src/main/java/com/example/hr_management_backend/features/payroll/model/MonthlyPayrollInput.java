@@ -54,8 +54,7 @@ public class MonthlyPayrollInput {
     private BigDecimal arrearsAmount = BigDecimal.ZERO;
 
     @Column(length = 20)
-    @Builder.Default
-    private String taxRegime = "NEW";
+    private String taxRegime;
 
     @Column(precision = 12, scale = 2)
     private BigDecimal declared80C;

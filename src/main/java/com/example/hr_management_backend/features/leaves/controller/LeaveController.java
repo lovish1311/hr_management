@@ -113,12 +113,12 @@ public class LeaveController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR')")
     public ResponseEntity<Map<String, String>> bulkGrantLeaves(@RequestBody Map<String, Object> body) {
         String leaveType = (String) body.getOrDefault("leaveType", "CASUAL");
-        int grantDays = ((Number) body.getOrDefault("grantDays", 1)).intValue();
-        @SuppressWarnings("unchecked")
-        List<Integer> rawExclusions = (List<Integer>) body.get("excludedEmployeeIds");
-        List<Long> excludedEmployeeIds = (rawExclusions != null)
-                ? rawExclusions.stream().map(Long::valueOf).toList()
-                : List.of();
+        double grantDays = ((Number) body.getOrDefault("grantDays", 1)).doubleValue();
+        List<?> rawExclusions = body.get("excludedEmployeeIds") instanceof List<?> list ? list : List.of();
+        List<Long> excludedEmployeeIds = rawExclusions.stream()
+                .filter(Number.class::isInstance)
+                .map(n -> ((Number) n).longValue())
+                .toList();
 
         leaveService.bulkGrantLeaves(leaveType, grantDays, excludedEmployeeIds);
         return ResponseEntity.ok(Map.of("message", "Bulk leave grant executed successfully."));

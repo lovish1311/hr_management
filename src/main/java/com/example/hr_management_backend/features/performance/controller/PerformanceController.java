@@ -20,11 +20,13 @@ public class PerformanceController {
     }
 
     @PostMapping("/reviews")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER')")
     public ResponseEntity<PerformanceReview> submitReview(@RequestBody PerformanceReview review) {
         return ResponseEntity.ok(performanceService.submitReview(review));
     }
 
     @GetMapping("/employee/{employeeId}")
+    @org.springframework.security.access.prepost.PreAuthorize("@attendanceSecurity.canViewEmployee(authentication, #employeeId)")
     public ResponseEntity<List<PerformanceReview>> getReviewsForEmployee(@PathVariable Long employeeId) {
         return ResponseEntity.ok(performanceService.getReviewsForEmployee(employeeId));
     }

@@ -122,50 +122,14 @@ public class PayrollService {
         }
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<Payroll> getPayrollHistory(Long employeeId) {
-        List<Payroll> list = payrollRepository.findByEmployeeIdOrderByPayPeriodDesc(employeeId);
-        if (list.isEmpty()) {
-            list = seedDefaultPayrollForEmployee(employeeId);
-        } else {
-            // Auto backfill missing details or corrupted fields on existing records
-            Optional<Employee> empOpt = employeeRepository.findById(employeeId);
-            List<Payroll> modifiedList = new ArrayList<>();
-            for (Payroll p : list) {
-                boolean modified = false;
-                if (p.getEmployeeName() == null || p.getEmployeeName().isBlank() || p.getEmployeeCode() == null) {
-                    empOpt.ifPresent(emp -> {
-                        p.setEmployeeName(emp.getFirstName() + " " + emp.getLastName());
-                        p.setEmployeeCode(emp.getEmployeeCode());
-                        p.setDesignation(emp.getDesignation());
-                        p.setDepartment(emp.getDepartment());
-                    });
-                    modified = true;
-                }
-                if (p.getBankAccountNumber() == null || p.getBankAccountNumber().isBlank()) {
-                    p.setBankAccountNumber("•••• 9842");
-                    modified = true;
-                }
-                if (modified) {
-                    modifiedList.add(p);
-                }
-            }
-            if (!modifiedList.isEmpty()) {
-                payrollRepository.saveAll(modifiedList);
-            }
-        }
-        return list;
+        return payrollRepository.findByEmployeeIdOrderByPayPeriodDesc(employeeId);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public Optional<Payroll> getPayslipForMonth(Long employeeId, String payPeriod) {
-        Optional<Payroll> opt = payrollRepository.findByEmployeeIdAndPayPeriod(employeeId, payPeriod);
-        if (opt.isPresent()) {
-            return opt;
-        }
-        // If not present, check full history (which triggers seed if empty)
-        List<Payroll> history = getPayrollHistory(employeeId);
-        return history.stream().filter(p -> p.getPayPeriod().equalsIgnoreCase(payPeriod)).findFirst();
+        return payrollRepository.findByEmployeeIdAndPayPeriod(employeeId, payPeriod);
     }
 
     @Transactional

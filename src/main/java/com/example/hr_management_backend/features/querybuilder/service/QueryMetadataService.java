@@ -83,7 +83,7 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "CONTAINS", "IN"), null, employeeFields);
         registerField("employee.status", "Employment Status", "ENUM", "e.status", "e",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("ACTIVE", "PROBATION", "ON_LEAVE", "TERMINATED"), employeeFields);
+                List.of("ACTIVE", "PROBATION", "NOTICE_PERIOD", "ON_LEAVE", "TERMINATED"), employeeFields);
         registerField("employee.employmentType", "Employment Type", "ENUM", "e.employment_type", "e",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
                 List.of("FULL_TIME", "PART_TIME", "CONTRACT", "INTERN"), employeeFields);
@@ -103,7 +103,7 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "BEFORE", "AFTER", "BETWEEN"), null, attendanceFields);
         registerField("attendance.status", "Daily Status", "ENUM", "a.status", "a",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("PRESENT", "ABSENT", "LATE", "HALF_DAY"), attendanceFields);
+                List.of("PRESENT", "ABSENT", "LATE", "HALF_DAY", "ON_LEAVE", "HALF_DAY_LEAVE", "HOLIDAY", "WEEKEND"), attendanceFields);
         registerField("attendance.totalWorkingMinutes", "Working Minutes", "NUMBER", "a.total_working_minutes", "a",
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, attendanceFields);
 
@@ -155,7 +155,7 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, payrollFields);
         registerField("payroll.status", "Payroll Status", "ENUM", "p.status", "p",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("DRAFT", "PROCESSED", "APPROVED", "PAID"), payrollFields);
+                List.of("DRAFT", "VERIFIED", "PUBLISHED", "EXEMPT"), payrollFields);
 
         entities.add(EntityMetadataDto.builder()
                 .entityId("PAYROLL")

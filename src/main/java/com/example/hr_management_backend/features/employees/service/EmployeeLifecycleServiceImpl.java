@@ -38,7 +38,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
+    @CacheEvict(value = {"employees", "employee_details", "leave_balances"}, allEntries = true)
     public EmployeeDetailDto confirmProbation(Long employeeId, ConfirmProbationRequest req, String actorEmail) {
         Employee employee = employeeRepository.findByIdForUpdate(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
@@ -49,7 +49,9 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
 
         // Update state
         employee.setIsProbation(false);
-        employee.setStatus("ACTIVE");
+        if (!"NOTICE_PERIOD".equalsIgnoreCase(employee.getStatus())) {
+            employee.setStatus("ACTIVE");
+        }
         if (employee.getProbationEndDate() == null) {
             employee.setProbationEndDate(LocalDate.now());
         }
@@ -122,6 +124,10 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
                         ? employee.getProbationEndDate().plusMonths(extensionMonths)
                         : LocalDate.now().plusMonths(extensionMonths));
 
+        if (employee.getProbationStartDate() != null && newEnd.isAfter(employee.getProbationStartDate().plusMonths(12))) {
+            throw new IllegalArgumentException("Probation end date cannot exceed 12 months from probation start date (" + employee.getProbationStartDate().plusMonths(12) + ").");
+        }
+
         employee.setProbationDurationMonths(totalMonths);
         employee.setProbationEndDate(newEnd);
         employee.setIsProbation(true);
@@ -179,25 +185,32 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
                 ? req.getRelievingDate()
                 : LocalDate.now();
 
-        employee.setStatus("TERMINATED");
-        employee.setIsNoticePeriod(false);
         employee.setIsProbation(false);
         employee.setRelievingDate(effectiveDate);
         if (employee.getNoticeEndDate() == null) {
             employee.setNoticeEndDate(effectiveDate);
         }
 
-        // Deactivate user credentials and terminate active sessions immediately
-        if (employee.getEmail() != null && !employee.getEmail().isBlank()) {
-            String cleanEmail = employee.getEmail().trim().toLowerCase();
-            userRepository.findByEmail(cleanEmail).ifPresent(u -> {
-                u.setAccountStatus("DEACTIVATED");
-                u.setIsActivated(false);
-                userRepository.save(u);
-                userActivationTokenRepository.invalidateActiveTokensForUser(u.getId());
-                log.info("[Lifecycle] Deactivated user account for relieved employee {}", cleanEmail);
-            });
-            jwtUtils.revokeUserTokens(cleanEmail);
+        if (effectiveDate.isAfter(LocalDate.now())) {
+            // Future relieving date: keep employee on NOTICE_PERIOD until effectiveDate
+            employee.setStatus("NOTICE_PERIOD");
+            employee.setIsNoticePeriod(true);
+        } else {
+            employee.setStatus("TERMINATED");
+            employee.setIsNoticePeriod(false);
+
+            // Deactivate user credentials and terminate active sessions immediately
+            if (employee.getEmail() != null && !employee.getEmail().isBlank()) {
+                String cleanEmail = employee.getEmail().trim().toLowerCase();
+                userRepository.findByEmail(cleanEmail).ifPresent(u -> {
+                    u.setAccountStatus("DEACTIVATED");
+                    u.setIsActivated(false);
+                    userRepository.save(u);
+                    userActivationTokenRepository.invalidateActiveTokensForUser(u.getId());
+                    log.info("[Lifecycle] Deactivated user account for relieved employee {}", cleanEmail);
+                });
+                jwtUtils.revokeUserTokens(cleanEmail);
+            }
         }
 
         try {
@@ -236,6 +249,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
         employee.setNoticeStartDate(start);
         employee.setNoticeDurationDays(days);
         employee.setNoticeEndDate(start.plusDays(days));
+        employee.setRelievingDate(employee.getNoticeEndDate());
         employee.setStatus("NOTICE_PERIOD");
 
         Employee saved = employeeRepository.save(employee);
@@ -340,10 +354,37 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
                 .overdueNoticeCount(overdueNotice.size())
                 .upcomingProbationCount(upcomingProbations.size())
                 .upcomingNoticeCount(upcomingNotice.size())
-                .overdueProbations(overdueProbations.stream().map(e -> employeeService.getEmployeeDetail(e.getId())).map(this::toSummary).toList())
-                .overdueNoticePeriods(overdueNotice.stream().map(e -> employeeService.getEmployeeDetail(e.getId())).map(this::toSummary).toList())
-                .upcomingProbations(upcomingProbations.stream().map(e -> employeeService.getEmployeeDetail(e.getId())).map(this::toSummary).toList())
-                .upcomingNoticePeriods(upcomingNotice.stream().map(e -> employeeService.getEmployeeDetail(e.getId())).map(this::toSummary).toList())
+                .overdueProbations(overdueProbations.stream().map(e -> toSummary(e, today)).toList())
+                .overdueNoticePeriods(overdueNotice.stream().map(e -> toSummary(e, today)).toList())
+                .upcomingProbations(upcomingProbations.stream().map(e -> toSummary(e, today)).toList())
+                .upcomingNoticePeriods(upcomingNotice.stream().map(e -> toSummary(e, today)).toList())
+                .build();
+    }
+
+    private EmployeeSummaryDto toSummary(Employee e, LocalDate today) {
+        return EmployeeSummaryDto.builder()
+                .id(e.getId())
+                .employeeCode(e.getEmployeeCode())
+                .firstName(e.getFirstName())
+                .lastName(e.getLastName())
+                .email(e.getEmail())
+                .department(e.getDepartment())
+                .designation(e.getDesignation())
+                .role(e.getRole())
+                .status(e.getStatus())
+                .isProbation(e.getIsProbation())
+                .probationStartDate(e.getProbationStartDate())
+                .probationDurationMonths(e.getProbationDurationMonths())
+                .probationEndDate(e.getProbationEndDate())
+                .isProbationActive(e.isProbationActive(today))
+                .isProbationOverdue(e.isProbationOverdue(today))
+                .isNoticePeriod(e.getIsNoticePeriod())
+                .noticeStartDate(e.getNoticeStartDate())
+                .noticeDurationDays(e.getNoticeDurationDays())
+                .noticeEndDate(e.getNoticeEndDate())
+                .isNoticePeriodActive(e.isNoticePeriodActive(today))
+                .isNoticePeriodOverdue(e.isNoticePeriodOverdue(today))
+                .profilePictureUrl(e.getProfilePictureUrl())
                 .build();
     }
 

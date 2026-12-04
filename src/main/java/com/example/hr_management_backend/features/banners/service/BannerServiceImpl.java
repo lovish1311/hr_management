@@ -134,10 +134,10 @@ public class BannerServiceImpl implements BannerService {
             throw new IllegalArgumentException("Banner ID, reaction type, and employee ID are required.");
         }
 
-        // Verify banner exists
-        if (!bannerRepository.existsById(bannerId)) {
-            throw new ResourceNotFoundException("Banner not found with id: " + bannerId);
-        }
+        // Verify banner exists and is accessible to this employee
+        Banner banner = bannerRepository.findById(bannerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Banner not found with id: " + bannerId));
+        validateBannerAccessible(banner, employeeId);
 
         // Execute reaction mutation in an isolated transaction to absorb rapid double-tap collisions cleanly
         self.executeReactionMutation(bannerId, employeeId, reactionType, action);
@@ -351,8 +351,11 @@ public class BannerServiceImpl implements BannerService {
             checkActiveBannerCap();
         }
 
+        LocalDateTime oldStartDate = banner.getStartDate();
         BannerType bType = request.getBannerType() != null ? request.getBannerType() : banner.getBannerType();
-        CelebrationType cType = request.getCelebrationType() != null ? request.getCelebrationType() : banner.getCelebrationType();
+        CelebrationType cType = bType == BannerType.CELEBRATION
+                ? (request.getCelebrationType() != null ? request.getCelebrationType() : banner.getCelebrationType())
+                : null;
         BannerCategory category = resolveCategory(request.getCategory(), bType, cType);
 
         banner.setTitle(cleanTitle);
@@ -360,7 +363,9 @@ public class BannerServiceImpl implements BannerService {
         banner.setCategory(category);
         banner.setBannerType(bType);
         banner.setCelebrationType(cType);
-        if (request.getTargetEmployeeId() != null) {
+        if (bType != BannerType.CELEBRATION) {
+            banner.setTargetEmployeeId(null);
+        } else if (request.getTargetEmployeeId() != null) {
             banner.setTargetEmployeeId(request.getTargetEmployeeId());
         }
         banner.setImageUrl(sanitizeUrl(request.getImageUrl()));
@@ -380,6 +385,10 @@ public class BannerServiceImpl implements BannerService {
 
         Banner saved = bannerRepository.saveAndFlush(banner);
         log.info("Banner updated successfully: id={}, title='{}', actor={}, version={}", saved.getId(), saved.getTitle(), actorEmail, saved.getVersion());
+
+        if (!Boolean.TRUE.equals(saved.getIsActive()) || !Objects.equals(oldStartDate, saved.getStartDate())) {
+            outboxNotificationService.cancelPendingForBanner(saved.getId());
+        }
 
         if (Boolean.TRUE.equals(request.getSendPushNotification())) {
             try {
@@ -470,10 +479,11 @@ public class BannerServiceImpl implements BannerService {
                     annivThisYear = safeWithYear(emp.getJoiningDate(), today.getYear() + 1);
                 }
                 long diff = java.time.temporal.ChronoUnit.DAYS.between(today, annivThisYear);
-                if (diff >= 0 && diff <= 14) {
+                int years = annivThisYear.getYear() - emp.getJoiningDate().getYear();
+                if (diff >= 0 && diff <= 14 && years >= 1) {
                     isAnnivUpcoming = true;
                     annivDays = (int) diff;
-                    annivYears = annivThisYear.getYear() - emp.getJoiningDate().getYear();
+                    annivYears = years;
                 }
             }
 
@@ -803,8 +813,7 @@ public class BannerServiceImpl implements BannerService {
                 outboxNotificationService.enqueueNotification(banner.getId(), null, banner.getTargetDepartment(), peerTitle, peerBody, data, banner.getStartDate());
                 log.info("[BannerServiceImpl] Queued scheduled celebration push notifications for bannerId={} at {}", banner.getId(), banner.getStartDate());
             } else {
-                // Immediate delivery (Option A)
-                pushNotificationService.sendToEmployee(celebrantId, celebrantTitle, celebrantBody, data);
+                // Immediate delivery (Option A) - defer FCM HTTP calls until after DB commit & run asynchronously
                 LocalDate today = LocalDate.now();
                 List<Long> peerIds;
                 if (banner.getTargetDepartment() != null && !banner.getTargetDepartment().isBlank()) {
@@ -819,10 +828,14 @@ public class BannerServiceImpl implements BannerService {
                             .toList();
                 }
 
-                if (!peerIds.isEmpty()) {
-                    pushNotificationService.sendToEmployees(peerIds, peerTitle, peerBody, data);
-                }
-                log.info("[BannerServiceImpl] Sent immediate celebration push notifications for bannerId={}", banner.getId());
+                Long bannerId = banner.getId();
+                runAfterCommitAsync(() -> {
+                    pushNotificationService.sendToEmployee(celebrantId, celebrantTitle, celebrantBody, data);
+                    if (!peerIds.isEmpty()) {
+                        pushNotificationService.sendToEmployees(peerIds, peerTitle, peerBody, data);
+                    }
+                    log.info("[BannerServiceImpl] Sent immediate celebration push notifications for bannerId={}", bannerId);
+                });
             }
         } else {
             // News / Company Announcement Broadcast
@@ -840,16 +853,63 @@ public class BannerServiceImpl implements BannerService {
                 outboxNotificationService.enqueueNotification(banner.getId(), null, banner.getTargetDepartment(), title, body, data, banner.getStartDate());
                 log.info("[BannerServiceImpl] Queued scheduled announcement push notification for bannerId={} at {}", banner.getId(), banner.getStartDate());
             } else {
-                if (banner.getTargetDepartment() != null && !banner.getTargetDepartment().isBlank()) {
-                    List<Long> empIds = employeeRepository.findActiveEmployeeIdsByDepartment(banner.getTargetDepartment().trim(), LocalDate.now());
-                    if (!empIds.isEmpty()) {
-                        pushNotificationService.sendToEmployees(empIds, title, body, data);
+                Long bannerId = banner.getId();
+                String targetDept = banner.getTargetDepartment();
+                List<Long> empIds = (targetDept != null && !targetDept.isBlank())
+                        ? employeeRepository.findActiveEmployeeIdsByDepartment(targetDept.trim(), LocalDate.now())
+                        : List.of();
+                runAfterCommitAsync(() -> {
+                    if (targetDept != null && !targetDept.isBlank()) {
+                        if (!empIds.isEmpty()) {
+                            pushNotificationService.sendToEmployees(empIds, title, body, data);
+                        }
+                    } else {
+                        pushNotificationService.broadcastToAll(title, body, data);
                     }
-                } else {
-                    pushNotificationService.broadcastToAll(title, body, data);
-                }
-                log.info("[BannerServiceImpl] Sent immediate announcement push notification for bannerId={}", banner.getId());
+                    log.info("[BannerServiceImpl] Sent immediate announcement push notification for bannerId={}", bannerId);
+                });
             }
+        }
+    }
+
+    private void runAfterCommitAsync(Runnable task) {
+        Runnable asyncTask = () -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                task.run();
+            } catch (Exception e) {
+                log.error("[BannerServiceImpl] Async push notification error: {}", e.getMessage(), e);
+            }
+        });
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            asyncTask.run();
+                        }
+                    }
+            );
+        } else {
+            asyncTask.run();
+        }
+    }
+
+    private void validateBannerAccessible(Banner banner, Long employeeId) {
+        if (employeeId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication required to access banner.");
+        }
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
+        String role = employee.getSystemRole() != null ? employee.getSystemRole() : employee.getRole();
+        if (role != null && ("SUPER_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role) || "HR".equalsIgnoreCase(role))) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (!Boolean.TRUE.equals(banner.getIsActive())
+                || (banner.getStartDate() != null && now.isBefore(banner.getStartDate()))
+                || (banner.getExpiryDate() != null && now.isAfter(banner.getExpiryDate()))
+                || !matchesDepartment(banner.getTargetDepartment(), employee.getDepartment())) {
+            throw new org.springframework.security.access.AccessDeniedException("You do not have access to this banner.");
         }
     }
 }

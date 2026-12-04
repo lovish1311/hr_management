@@ -20,6 +20,7 @@ public class RecruitmentController {
     }
 
     @PostMapping("/jobs")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'HR_ADMIN') or hasAuthority('RECRUITMENT_MANAGE')")
     public ResponseEntity<JobPosting> createJobPosting(@RequestBody JobPosting jobPosting) {
         return ResponseEntity.ok(recruitmentService.createJobPosting(jobPosting));
     }

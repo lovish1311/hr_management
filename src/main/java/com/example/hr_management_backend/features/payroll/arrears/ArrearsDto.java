@@ -1,5 +1,6 @@
 package com.example.hr_management_backend.features.payroll.arrears;
 
+import jakarta.validation.constraints.DecimalMin;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ public class ArrearsDto {
     private Integer targetYear;
     private String sourceMonth;
     private Integer sourceYear;
+    @DecimalMin(value = "0.01", message = "Arrears amount must be greater than zero")
     private BigDecimal arrearsAmount;
     private String reason;
     private Boolean isProcessed;

@@ -34,51 +34,58 @@ public class PermissionWebSocketHandler extends TextWebSocketHandler {
         String employeeIdStr = params.get("employeeId");
         String token = params.get("token");
 
-        // Cryptographic Authentication Guard:
+        // Cryptographic Authentication Guard: JWT is mandatory
+        if (token == null || token.isBlank()) {
+            log.warn("Rejected unauthenticated Permission WebSocket connection: missing JWT token");
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
         Long authenticatedEmpId = null;
-        if (token != null && !token.isBlank()) {
-            try {
-                io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
-                Object empIdVal = claims.get("employeeId");
-                if (empIdVal instanceof Number n) {
-                    authenticatedEmpId = n.longValue();
-                } else if (empIdVal != null) {
-                    authenticatedEmpId = Long.parseLong(empIdVal.toString());
-                }
-            } catch (Exception e) {
-                log.warn("Rejected unauthorized Permission WebSocket connection: invalid JWT token: {}", e.getMessage());
-                session.close(CloseStatus.NOT_ACCEPTABLE);
+        try {
+            io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
+            if (jwtUtils.isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
+                log.warn("Rejected Permission WebSocket connection: JWT token has been revoked");
+                session.close(CloseStatus.POLICY_VIOLATION);
                 return;
             }
+            Object empIdVal = claims.get("employeeId");
+            if (empIdVal instanceof Number n) {
+                authenticatedEmpId = n.longValue();
+            } else if (empIdVal != null) {
+                authenticatedEmpId = Long.parseLong(empIdVal.toString());
+            }
+        } catch (Exception e) {
+            log.warn("Rejected unauthorized Permission WebSocket connection: invalid JWT token: {}", e.getMessage());
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
+        if (authenticatedEmpId == null) {
+            log.warn("Rejected Permission WebSocket connection: JWT missing employeeId claim");
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
         }
 
         if (employeeIdStr == null || employeeIdStr.isBlank()) {
-            if (authenticatedEmpId != null) {
-                employeeIdStr = authenticatedEmpId.toString();
-            } else {
-                log.warn("Rejected Permission WebSocket connection: missing employeeId parameter and no valid token");
-                session.close(CloseStatus.BAD_DATA);
-                return;
-            }
+            employeeIdStr = authenticatedEmpId.toString();
         }
 
         try {
             Long requestedEmployeeId = Long.parseLong(employeeIdStr.trim());
-            // If token was provided, ensure caller cannot impersonate another employee's session
-            if (authenticatedEmpId != null && !authenticatedEmpId.equals(requestedEmployeeId)) {
+            if (!authenticatedEmpId.equals(requestedEmployeeId)) {
                 log.warn("Rejected Permission WebSocket connection: token employeeId {} does not match requested employeeId {}",
                         authenticatedEmpId, requestedEmployeeId);
-                session.close(CloseStatus.NOT_ACCEPTABLE);
+                session.close(CloseStatus.POLICY_VIOLATION);
                 return;
             }
 
-            Long employeeId = authenticatedEmpId != null ? authenticatedEmpId : requestedEmployeeId;
-            sessionManager.registerSession(employeeId, session);
+            sessionManager.registerSession(authenticatedEmpId, session);
 
             // Send connection acknowledgement
             Map<String, Object> ack = Map.of(
                     "type", "CONNECTED",
-                    "employeeId", employeeId,
+                    "employeeId", authenticatedEmpId,
                     "sessionId", session.getId()
             );
             session.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));

@@ -42,42 +42,56 @@ public class SettingsService {
     }
 
     private void saveOrUpdateDefault(String key, String defaultValue) {
-        var opt = settingRepository.findById(key);
-        if (opt.isEmpty()) {
+        if (settingRepository.findById(key).isEmpty()) {
             settingRepository.save(new Setting(key, defaultValue));
-        } else {
-            String val = opt.get().getKeyValue();
-            if ("shiftStartTime".equals(key) && "09:00".equals(val)) {
-                settingRepository.save(new Setting(key, defaultValue));
-            } else if ("shiftEndTime".equals(key) && "18:00".equals(val)) {
-                settingRepository.save(new Setting(key, defaultValue));
-            } else if ("workHoursStart".equals(key) && "09:00".equals(val)) {
-                settingRepository.save(new Setting(key, defaultValue));
-            } else if ("workHoursEnd".equals(key) && ("17:00".equals(val) || "18:00".equals(val))) {
-                settingRepository.save(new Setting(key, defaultValue));
-            } else if ("time_off_hourly_limit".equals(key) && "4".equals(val)) {
-                settingRepository.save(new Setting(key, defaultValue));
-            }
         }
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @org.springframework.cache.annotation.Cacheable(value = "settings", key = "#key")
     public String getSetting(String key) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("Setting key must not be blank");
+        }
         return settingRepository.findById(key)
                 .map(Setting::getKeyValue)
                 .orElse("");
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = "settings", allEntries = true)
     public void updateSetting(String key, String value) {
-        settingRepository.save(new Setting(key, value));
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("Setting key must not be blank");
+        }
+        if (value == null) {
+            throw new IllegalArgumentException("Setting value must not be null for key: " + key);
+        }
+        settingRepository.save(new Setting(key.trim(), value));
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = "settings", allEntries = true)
     public void updateSettingsBatch(Map<String, String> settings) {
+        if (settings == null || settings.isEmpty()) {
+            throw new IllegalArgumentException("Settings batch must not be null or empty");
+        }
         List<Setting> list = settings.entrySet().stream()
-                .map(e -> new Setting(e.getKey(), e.getValue()))
+                .map(e -> {
+                    if (e.getKey() == null || e.getKey().isBlank()) {
+                        throw new IllegalArgumentException("Setting key must not be blank");
+                    }
+                    if (e.getValue() == null) {
+                        throw new IllegalArgumentException("Setting value must not be null for key: " + e.getKey());
+                    }
+                    return new Setting(e.getKey().trim(), e.getValue());
+                })
                 .toList();
         settingRepository.saveAll(list);
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @org.springframework.cache.annotation.Cacheable(value = "settings", key = "'__all__'")
     public Map<String, String> getAllSettings() {
         List<Setting> settings = settingRepository.findAll();
         Map<String, String> map = new HashMap<>();

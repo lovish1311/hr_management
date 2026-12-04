@@ -28,6 +28,16 @@ public interface BannerCommentReactionRepository extends JpaRepository<BannerCom
             Long commentId, Long employeeId, BannerReactionType reactionType
     );
 
+    @Modifying
+    @Query(value = "INSERT INTO banner_comment_reactions (comment_id, employee_id, reaction_type, created_at) " +
+            "VALUES (:commentId, :employeeId, :reactionType, NOW()) " +
+            "ON CONFLICT (comment_id, employee_id, reaction_type) DO NOTHING", nativeQuery = true)
+    int insertIgnore(
+            @Param("commentId") Long commentId,
+            @Param("employeeId") Long employeeId,
+            @Param("reactionType") String reactionType
+    );
+
     /**
      * Delete an employee's reaction on a comment.
      */
@@ -45,4 +55,7 @@ public interface BannerCommentReactionRepository extends JpaRepository<BannerCom
     @Modifying
     @Query("DELETE FROM BannerCommentReaction r WHERE r.commentId IN :commentIds")
     void deleteByCommentIdIn(@Param("commentIds") Collection<Long> commentIds);
+    @Modifying
+    @Query("DELETE FROM BannerCommentReaction r WHERE r.commentId IN (SELECT c.id FROM BannerComment c WHERE c.bannerId IN :bannerIds)")
+    void deleteByBannerIdIn(@Param("bannerIds") Collection<Long> bannerIds);
 }

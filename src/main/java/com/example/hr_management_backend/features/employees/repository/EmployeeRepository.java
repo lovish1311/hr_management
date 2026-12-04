@@ -61,6 +61,9 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     // --- Lifecycle State Machine Queries ---
     long countByManagerId(Long managerId);
 
+    @Query("SELECT COUNT(e) FROM Employee e WHERE UPPER(COALESCE(e.status, 'ACTIVE')) NOT IN ('TERMINATED', 'INACTIVE')")
+    long countActiveEmployees();
+
     List<Employee> findByManagerId(Long managerId);
 
     @Query("SELECT e FROM Employee e WHERE (e.isProbation = true OR UPPER(e.status) = 'PROBATION') " +

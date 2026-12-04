@@ -78,7 +78,7 @@ public class QuotaValidationRule implements LeavePolicyRule {
             remaining = switch (normType) {
                 case "SICK" -> balance.getSickLeaveRemaining();
                 case "EARNED" -> {
-                    if (employee != null && "PROBATION".equalsIgnoreCase(employee.getStatus())) {
+                    if (employee != null && employee.isProbationActive()) {
                         throw new IllegalStateException("Earned Leave is strictly blocked during probation period.");
                     }
                     if (request.getStartDate().isAfter(balance.getEffectiveCarriedForwardExpiryDate())) {
@@ -99,7 +99,7 @@ public class QuotaValidationRule implements LeavePolicyRule {
 
     private boolean isDynamicQuotaType(String type) {
         if (type == null) return false;
-        String upper = type.toUpperCase().replaceAll("_LEAVE$", "");
+        String upper = type.toUpperCase().replaceAll("[\\s\\-_]+", "_").replaceAll("_LEAVE$", "");
         return upper.equals("COMP_OFF") || upper.equals("COMPOFF")
                 || upper.equals("MATERNITY") || upper.equals("PATERNITY")
                 || upper.equals("BEREAVEMENT") || upper.equals("BIRTHDAY");

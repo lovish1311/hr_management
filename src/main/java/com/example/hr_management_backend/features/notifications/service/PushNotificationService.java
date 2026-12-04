@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -20,6 +21,7 @@ import java.util.*;
 public class PushNotificationService {
 
     private final DeviceTokenRepository deviceTokenRepository;
+    private final TransactionTemplate transactionTemplate;
 
     @Autowired(required = false)
     private FirebaseMessaging firebaseMessaging;
@@ -51,10 +53,10 @@ public class PushNotificationService {
     }
 
     @Transactional
-    public void unregisterDeviceToken(String token) {
-        if (token != null && !token.isBlank()) {
-            deviceTokenRepository.deleteByToken(token.trim());
-            log.info("[PushNotificationService] Unregistered device token");
+    public void unregisterDeviceToken(Long employeeId, String token) {
+        if (employeeId != null && token != null && !token.isBlank()) {
+            deviceTokenRepository.deleteByTokenAndEmployeeId(token.trim(), employeeId);
+            log.info("[PushNotificationService] Unregistered device token for employeeId={}", employeeId);
         }
     }
 
@@ -144,11 +146,12 @@ public class PushNotificationService {
         }
     }
 
-    @Transactional
     public void purgeStaleTokens(List<String> staleTokens) {
         try {
-            int deleted = deviceTokenRepository.deleteByTokenIn(staleTokens);
-            log.info("[PushNotificationService] Purged {} unregistered/stale FCM device token(s) from database", deleted);
+            transactionTemplate.executeWithoutResult(status -> {
+                int deleted = deviceTokenRepository.deleteByTokenIn(staleTokens);
+                log.info("[PushNotificationService] Purged {} unregistered/stale FCM device token(s) from database", deleted);
+            });
         } catch (Exception e) {
             log.error("[PushNotificationService] Error pruning stale tokens: {}", e.getMessage());
         }

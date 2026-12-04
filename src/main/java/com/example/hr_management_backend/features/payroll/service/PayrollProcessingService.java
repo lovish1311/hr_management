@@ -11,6 +11,7 @@ import com.example.hr_management_backend.features.payroll.model.*;
 import com.example.hr_management_backend.features.payroll.repository.*;
 import com.example.hr_management_backend.features.holidays.model.Holiday;
 import com.example.hr_management_backend.features.holidays.repository.HolidayRepository;
+import com.example.hr_management_backend.features.notifications.service.OutboxNotificationService;
 import com.example.hr_management_backend.features.payroll.arrears.ArrearsService;
 import com.example.hr_management_backend.features.payroll.tax.TaxCalculatorFactory;
 import com.example.hr_management_backend.features.payroll.tax.TaxDeclarationDto;
@@ -45,6 +46,9 @@ public class PayrollProcessingService {
     private final HolidayRepository holidayRepository;
     private final TaxCalculatorFactory taxCalculatorFactory;
     private final ArrearsService arrearsService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OutboxNotificationService outboxNotificationService;
 
     // =========================================================================
     // 1. SALARY STRUCTURE (MASTER CONFIG)
@@ -165,12 +169,28 @@ public class PayrollProcessingService {
             throw new IllegalStateException("Cannot modify payroll inputs for " + month + " " + year + " because inputs are locked.");
         }
 
+        if (dto.getAdHocBonus() != null && dto.getAdHocBonus().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Ad-hoc bonus cannot be negative.");
+        }
+        if (dto.getAdHocDeduction() != null && dto.getAdHocDeduction().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Ad-hoc deduction cannot be negative.");
+        }
+        if (dto.getArrearsAmount() != null && dto.getArrearsAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Arrears amount cannot be negative.");
+        }
+        if (dto.getDeclared80C() != null && dto.getDeclared80C().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Declared 80C cannot be negative.");
+        }
+        if (dto.getDeclared80D() != null && dto.getDeclared80D().compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Declared 80D cannot be negative.");
+        }
+
         input.setLopDays(dto.getLopDays() != null ? Math.max(0.0, dto.getLopDays()) : 0.0);
         input.setOvertimeHours(dto.getOvertimeHours() != null ? Math.max(0.0, dto.getOvertimeHours()) : 0.0);
         input.setAdHocBonus(dto.getAdHocBonus() != null ? dto.getAdHocBonus() : BigDecimal.ZERO);
         input.setAdHocDeduction(dto.getAdHocDeduction() != null ? dto.getAdHocDeduction() : BigDecimal.ZERO);
         input.setArrearsAmount(dto.getArrearsAmount() != null ? dto.getArrearsAmount() : BigDecimal.ZERO);
-        input.setTaxRegime(dto.getTaxRegime() != null ? dto.getTaxRegime().toUpperCase() : "NEW");
+        input.setTaxRegime(dto.getTaxRegime() != null && !dto.getTaxRegime().isBlank() ? dto.getTaxRegime().trim().toUpperCase() : null);
         input.setDeclared80C(dto.getDeclared80C());
         input.setDeclared80D(dto.getDeclared80D());
         input.setIsExempt(Boolean.TRUE.equals(dto.getIsExempt()));
@@ -194,10 +214,15 @@ public class PayrollProcessingService {
                 .filter(s -> s.getEmployeeId() != null && s.getTotalFixedGross() != null)
                 .collect(Collectors.toMap(SalaryStructure::getEmployeeId, SalaryStructure::getTotalFixedGross, (a, b) -> a));
 
+        YearMonth ym = YearMonth.of(year, parseMonthNumber(month));
         for (Employee emp : employees) {
+            if (!isEmployeeEligibleForPayrollMonth(emp, ym)) {
+                continue;
+            }
             MonthlyPayrollInput input = inputMap.get(emp.getId());
             if (input != null) {
-                result.add(mapToMonthlyPayrollInputDto(input, emp));
+                BigDecimal fixedGross = activeStructureGrossMap.getOrDefault(emp.getId(), BigDecimal.valueOf(40000.0));
+                result.add(mapToMonthlyPayrollInputDto(input, emp, fixedGross));
             } else {
                 // Return unlocked zero-state for review with O(1) in-memory fixedGross lookup
                 BigDecimal fixedGross = activeStructureGrossMap.getOrDefault(emp.getId(), BigDecimal.valueOf(40000.0));
@@ -264,6 +289,9 @@ public class PayrollProcessingService {
         List<MonthlyPayrollInput> inputsToSave = new ArrayList<>();
 
         for (Employee emp : employees) {
+            if (!isEmployeeEligibleForPayrollMonth(emp, ym)) {
+                continue;
+            }
             MonthlyPayrollInput input = existingInputMap.get(emp.getId());
             if (input == null) {
                 input = MonthlyPayrollInput.builder()
@@ -290,9 +318,12 @@ public class PayrollProcessingService {
                 continue;
             }
 
-            // Evaluation bounds: up to today if in current month, or end of month if in past
+            // Evaluation bounds: up to today if in current month, or end of month if in past, capped by relievingDate
             LocalDate today = LocalDate.now();
             LocalDate evalEnd = end.isAfter(today) ? today : end;
+            if (emp.getRelievingDate() != null && emp.getRelievingDate().isBefore(evalEnd)) {
+                evalEnd = emp.getRelievingDate();
+            }
             LocalDate evalStart = (emp.getJoiningDate() != null && emp.getJoiningDate().isAfter(start))
                     ? emp.getJoiningDate()
                     : start;
@@ -310,16 +341,39 @@ public class PayrollProcessingService {
                         continue;
                     }
 
-                    // 2. Check approved leave requests
+                    // 2. Check approved non-time-based leave requests
                     LocalDate d = date;
-                    Optional<LeaveRequest> matchedLeave = leaves.stream()
+                    List<LeaveRequest> dayLeaves = leaves.stream()
+                            .filter(l -> !Boolean.TRUE.equals(l.getIsTimeBased()))
                             .filter(l -> !d.isBefore(l.getStartDate()) && !d.isAfter(l.getEndDate()))
-                            .findFirst();
+                            .toList();
 
-                    if (matchedLeave.isPresent()) {
-                        String type = matchedLeave.get().getLeaveType();
-                        if ("LOP".equalsIgnoreCase(type) || "UNPAID".equalsIgnoreCase(type)) {
-                            totalLopDays += 1.0;
+                    if (!dayLeaves.isEmpty()) {
+                        double coveredPaidDays = 0.0;
+                        double unpaidLeaveDays = 0.0;
+                        for (LeaveRequest l : dayLeaves) {
+                            double days = l.getTotalDays() != null ? Math.min(1.0, Math.max(0.0, l.getTotalDays())) : 1.0;
+                            String type = l.getLeaveType();
+                            if ("LOP".equalsIgnoreCase(type) || "UNPAID".equalsIgnoreCase(type)) {
+                                unpaidLeaveDays += days;
+                            } else {
+                                coveredPaidDays += days;
+                            }
+                        }
+                        totalLopDays += Math.min(1.0, unpaidLeaveDays);
+                        if (coveredPaidDays + unpaidLeaveDays >= 1.0) {
+                            continue;
+                        }
+                        // Half-day leave: check attendance for the remaining half-day
+                        Attendance att = attendanceMap.get(date);
+                        if (att == null) {
+                            totalLopDays += 0.5;
+                            missingSheetDays++;
+                        } else {
+                            String status = att.getStatus() != null ? att.getStatus().toUpperCase() : "";
+                            if ("LOP_LEAVE".equals(status) || "UNEXCUSED_ABSENT".equals(status) || "ABSENT".equals(status)) {
+                                totalLopDays += 0.5;
+                            }
                         }
                         continue;
                     }
@@ -357,11 +411,16 @@ public class PayrollProcessingService {
             inputsToSave.add(input);
         }
 
+        Map<Long, BigDecimal> activeStructureGrossMap = salaryStructureRepository.findByIsActiveTrue().stream()
+                .filter(s -> s.getEmployeeId() != null && s.getTotalFixedGross() != null)
+                .collect(Collectors.toMap(SalaryStructure::getEmployeeId, SalaryStructure::getTotalFixedGross, (a, b) -> a));
+
         List<MonthlyPayrollInput> savedInputs = monthlyPayrollInputRepository.saveAll(inputsToSave);
         for (MonthlyPayrollInput saved : savedInputs) {
             Employee emp = empMap.get(saved.getEmployeeId());
             if (emp != null) {
-                updated.add(mapToMonthlyPayrollInputDto(saved, emp));
+                BigDecimal fixedGross = activeStructureGrossMap.getOrDefault(emp.getId(), BigDecimal.valueOf(40000.0));
+                updated.add(mapToMonthlyPayrollInputDto(saved, emp, fixedGross));
             }
         }
 
@@ -376,21 +435,22 @@ public class PayrollProcessingService {
         validatePayPeriodNotPublished(month, year);
 
         List<Employee> allEmployees = employeeRepository.findAll();
-        List<MonthlyPayrollInput> toSave = new ArrayList<>();
+        Map<Long, MonthlyPayrollInput> existingInputMap = monthlyPayrollInputRepository
+                .findByPayrollMonthIgnoreCaseAndPayrollYear(month, year).stream()
+                .collect(Collectors.toMap(MonthlyPayrollInput::getEmployeeId, i -> i, (a, b) -> a));
+        List<MonthlyPayrollInput> toSave = new ArrayList<>(allEmployees.size());
 
         for (Employee emp : allEmployees) {
-            MonthlyPayrollInput input = monthlyPayrollInputRepository
-                    .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                    .orElseGet(() -> MonthlyPayrollInput.builder()
-                            .employeeId(emp.getId())
-                            .payrollMonth(month)
-                            .payrollYear(year)
-                            .lopDays(0.0)
-                            .overtimeHours(0.0)
-                            .adHocBonus(BigDecimal.ZERO)
-                            .adHocDeduction(BigDecimal.ZERO)
-                            .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
-                            .build());
+            MonthlyPayrollInput input = existingInputMap.getOrDefault(emp.getId(), MonthlyPayrollInput.builder()
+                    .employeeId(emp.getId())
+                    .payrollMonth(month)
+                    .payrollYear(year)
+                    .lopDays(0.0)
+                    .overtimeHours(0.0)
+                    .adHocBonus(BigDecimal.ZERO)
+                    .adHocDeduction(BigDecimal.ZERO)
+                    .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
+                    .build());
             input.setIsLocked(lock);
             toSave.add(input);
         }
@@ -431,11 +491,17 @@ public class PayrollProcessingService {
                 .findByPayrollMonthIgnoreCaseAndPayrollYear(month, year);
         Map<Long, PayrollRecord> existingRecordMap = existingRecords.stream()
                 .collect(Collectors.toMap(PayrollRecord::getEmployeeId, r -> r, (a, b) -> a));
+        Map<Long, BigDecimal> pendingArrearsByEmp = arrearsService != null
+                ? arrearsService.getPendingArrearsTotalsByEmployee(month, year)
+                : java.util.Collections.emptyMap();
 
         List<PayrollRecord> recordsToPersist = new ArrayList<>(employees.size());
         LocalDateTime now = LocalDateTime.now();
 
         for (Employee emp : employees) {
+            if (!isEmployeeEligibleForPayrollMonth(emp, ym)) {
+                continue;
+            }
             MonthlyPayrollInput input = inputMap.get(emp.getId());
             if (input == null) {
                 input = MonthlyPayrollInput.builder()
@@ -497,7 +563,11 @@ public class PayrollProcessingService {
                 structure = createDefaultStructureEntity(emp);
             }
 
-            PayrollRecord record = calculatePayrollRecord(emp, structure, input, daysInMonth, month, year);
+            PayrollRecord record = calculatePayrollRecord(
+                    emp, structure, input, daysInMonth, month, year,
+                    existingRecordMap.get(emp.getId()),
+                    pendingArrearsByEmp.getOrDefault(emp.getId(), BigDecimal.ZERO)
+            );
             record.setStatus(PayrollStatus.DRAFT);
             record.setProcessedAt(now);
 
@@ -521,11 +591,15 @@ public class PayrollProcessingService {
         if (records.isEmpty()) {
             throw new IllegalStateException("No payroll records exist for " + month + " " + year + ". Process payroll first.");
         }
+        List<PayrollRecord> toVerify = new ArrayList<>();
         for (PayrollRecord r : records) {
             if (r.getStatus() == PayrollStatus.DRAFT) {
                 r.setStatus(PayrollStatus.VERIFIED);
-                payrollRecordRepository.save(r);
+                toVerify.add(r);
             }
+        }
+        if (!toVerify.isEmpty()) {
+            payrollRecordRepository.saveAll(toVerify);
         }
         log.info("Batch payroll for {} {} transitioned to VERIFIED.", month, year);
     }
@@ -550,34 +624,61 @@ public class PayrollProcessingService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        List<PayrollRecord> recordsToPublish = new ArrayList<>();
+        Map<Long, UUID> empToRecordId = new HashMap<>();
         for (PayrollRecord r : records) {
             if (r.getStatus() == PayrollStatus.VERIFIED) {
                 r.setStatus(PayrollStatus.PUBLISHED);
                 r.setPublishedAt(now);
-                payrollRecordRepository.save(r);
-                arrearsService.markArrearsAsProcessed(r.getEmployeeId(), month, year, r.getId());
+                recordsToPublish.add(r);
+                empToRecordId.put(r.getEmployeeId(), r.getId());
             } else if (r.getStatus() == PayrollStatus.EXEMPT) {
                 r.setPublishedAt(now);
-                payrollRecordRepository.save(r);
+                recordsToPublish.add(r);
+            }
+        }
+        if (!recordsToPublish.isEmpty()) {
+            payrollRecordRepository.saveAll(recordsToPublish);
+        }
+        if (arrearsService != null && !empToRecordId.isEmpty()) {
+            arrearsService.markArrearsAsProcessedBatch(empToRecordId, month, year);
+        }
+
+        if (outboxNotificationService != null && !empToRecordId.isEmpty()) {
+            for (Long empId : empToRecordId.keySet()) {
+                try {
+                    outboxNotificationService.enqueueNotification(
+                            null,
+                            empId,
+                            null,
+                            "Payslip Published",
+                            "Your payslip for " + month + " " + year + " is now available to view and download.",
+                            Map.of("type", "PAYSLIP_PUBLISHED", "month", month, "year", String.valueOf(year)),
+                            now
+                    );
+                } catch (Exception e) {
+                    log.warn("Failed to enqueue payslip notification for employeeId={}: {}", empId, e.getMessage());
+                }
             }
         }
 
         // Auto-lock all monthly inputs for this period to prevent future modifications
         List<Employee> allEmployees = employeeRepository.findAll();
-        List<MonthlyPayrollInput> inputsToLock = new ArrayList<>();
+        Map<Long, MonthlyPayrollInput> existingInputMap = monthlyPayrollInputRepository
+                .findByPayrollMonthIgnoreCaseAndPayrollYear(month, year).stream()
+                .collect(Collectors.toMap(MonthlyPayrollInput::getEmployeeId, i -> i, (a, b) -> a));
+        List<MonthlyPayrollInput> inputsToLock = new ArrayList<>(allEmployees.size());
         for (Employee emp : allEmployees) {
-            MonthlyPayrollInput input = monthlyPayrollInputRepository
-                    .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                    .orElseGet(() -> MonthlyPayrollInput.builder()
-                            .employeeId(emp.getId())
-                            .payrollMonth(month)
-                            .payrollYear(year)
-                            .lopDays(0.0)
-                            .overtimeHours(0.0)
-                            .adHocBonus(BigDecimal.ZERO)
-                            .adHocDeduction(BigDecimal.ZERO)
-                            .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
-                            .build());
+            MonthlyPayrollInput input = existingInputMap.getOrDefault(emp.getId(), MonthlyPayrollInput.builder()
+                    .employeeId(emp.getId())
+                    .payrollMonth(month)
+                    .payrollYear(year)
+                    .lopDays(0.0)
+                    .overtimeHours(0.0)
+                    .adHocBonus(BigDecimal.ZERO)
+                    .adHocDeduction(BigDecimal.ZERO)
+                    .isExempt(Boolean.TRUE.equals(emp.getIsPayrollExempt()))
+                    .build());
             input.setIsLocked(true);
             inputsToLock.add(input);
         }
@@ -625,16 +726,18 @@ public class PayrollProcessingService {
         int draft = 0;
         int verified = 0;
         int published = 0;
+        int exempt = 0;
         List<String> anomalies = new ArrayList<>();
 
         for (PayrollRecord r : records) {
-            grossTotal = grossTotal.add(r.getTotalGrossPay());
-            deductionsTotal = deductionsTotal.add(r.getTotalDeductions());
-            netTotal = netTotal.add(r.getNetPay());
+            if (r.getTotalGrossPay() != null) grossTotal = grossTotal.add(r.getTotalGrossPay());
+            if (r.getTotalDeductions() != null) deductionsTotal = deductionsTotal.add(r.getTotalDeductions());
+            if (r.getNetPay() != null) netTotal = netTotal.add(r.getNetPay());
 
             if (r.getStatus() == PayrollStatus.DRAFT) draft++;
             else if (r.getStatus() == PayrollStatus.VERIFIED) verified++;
             else if (r.getStatus() == PayrollStatus.PUBLISHED) published++;
+            else if (r.getStatus() == PayrollStatus.EXEMPT) exempt++;
 
             // Flag anomalies
             if (r.getLopDays() != null && r.getLopDays() >= 3.0) {
@@ -671,10 +774,11 @@ public class PayrollProcessingService {
                 .payrollMonth(month)
                 .payrollYear(year)
                 .totalHeadcount(records.size())
-                .processedCount(records.size())
+                .processedCount(draft + verified + published)
                 .draftCount(draft)
                 .verifiedCount(verified)
                 .publishedCount(published)
+                .exemptCount(exempt)
                 .totalGrossOutflow(grossTotal)
                 .totalDeductionsOutflow(deductionsTotal)
                 .totalNetPayout(netTotal)
@@ -688,20 +792,48 @@ public class PayrollProcessingService {
     // CALCULATION MATH CORE (BIGDECIMAL SCALE 2)
     // =========================================================================
 
+    private boolean isEmployeeEligibleForPayrollMonth(Employee emp, YearMonth ym) {
+        if (emp == null) return false;
+        if (emp.getJoiningDate() != null && emp.getJoiningDate().isAfter(ym.atEndOfMonth())) {
+            return false;
+        }
+        String status = emp.getStatus();
+        if (status != null && ("TERMINATED".equalsIgnoreCase(status) || "INACTIVE".equalsIgnoreCase(status))) {
+            return emp.getRelievingDate() != null && YearMonth.from(emp.getRelievingDate()).equals(ym);
+        }
+        return true;
+    }
+
     private PayrollRecord calculatePayrollRecord(Employee emp, SalaryStructure struct, MonthlyPayrollInput input,
                                                  int daysInMonth, String month, Integer year) {
+        return calculatePayrollRecord(emp, struct, input, daysInMonth, month, year, null, null);
+    }
+
+    private PayrollRecord calculatePayrollRecord(Employee emp, SalaryStructure struct, MonthlyPayrollInput input,
+                                                 int daysInMonth, String month, Integer year,
+                                                 PayrollRecord prefetchedRecord, BigDecimal prefetchedArrears) {
         int monthNum = parseMonthNumber(month);
+        YearMonth targetYm = YearMonth.of(year, monthNum);
         int preJoiningDays = 0;
         if (emp.getJoiningDate() != null) {
             if (emp.getJoiningDate().getYear() == year && emp.getJoiningDate().getMonthValue() == monthNum) {
                 preJoiningDays = Math.max(0, emp.getJoiningDate().getDayOfMonth() - 1);
-            } else if (emp.getJoiningDate().isAfter(YearMonth.of(year, monthNum).atEndOfMonth())) {
+            } else if (emp.getJoiningDate().isAfter(targetYm.atEndOfMonth())) {
                 preJoiningDays = daysInMonth;
             }
         }
 
+        int postExitDays = 0;
+        if (emp.getRelievingDate() != null) {
+            if (emp.getRelievingDate().getYear() == year && emp.getRelievingDate().getMonthValue() == monthNum) {
+                postExitDays = Math.max(0, daysInMonth - emp.getRelievingDate().getDayOfMonth());
+            } else if (emp.getRelievingDate().isBefore(targetYm.atDay(1))) {
+                postExitDays = daysInMonth;
+            }
+        }
+
         double lopDays = input.getLopDays() != null ? Math.min(daysInMonth, Math.max(0.0, input.getLopDays())) : 0.0;
-        double nonWorkingDays = Math.min(daysInMonth, preJoiningDays + lopDays);
+        double nonWorkingDays = Math.min(daysInMonth, preJoiningDays + postExitDays + lopDays);
         double paidDays = Math.max(0.0, daysInMonth - nonWorkingDays);
         double otHours = input.getOvertimeHours() != null ? Math.max(0.0, input.getOvertimeHours()) : 0.0;
         BigDecimal adHocBonus = input.getAdHocBonus() != null ? input.getAdHocBonus() : BigDecimal.ZERO;
@@ -712,18 +844,18 @@ public class PayrollProcessingService {
         // 1. Per-Day Gross = Total Fixed Gross / Days in Month (scale 6 for division precision)
         BigDecimal perDayGross = totalFixedGross.divide(BigDecimal.valueOf(daysInMonth), 6, RoundingMode.HALF_UP);
 
-        // 2. Pre-joining and LOP Deductions (scale 2)
-        BigDecimal preJoiningDeduction = perDayGross.multiply(BigDecimal.valueOf(preJoiningDays)).setScale(2, RoundingMode.HALF_UP);
+        // 2. Pre-joining/post-exit and LOP Deductions (scale 2)
+        BigDecimal prorationDeduction = perDayGross.multiply(BigDecimal.valueOf(preJoiningDays + postExitDays)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal lopAmount = perDayGross.multiply(BigDecimal.valueOf(lopDays)).setScale(2, RoundingMode.HALF_UP);
 
         // 3. Earned Fixed Gross = Exact difference to guarantee zero paisa rounding drift
         BigDecimal earnedFixedGross;
-        if (preJoiningDays == 0 && lopDays == 0.0) {
+        if (preJoiningDays == 0 && postExitDays == 0 && lopDays == 0.0) {
             earnedFixedGross = totalFixedGross;
         } else if (paidDays <= 0.0) {
             earnedFixedGross = BigDecimal.ZERO;
         } else {
-            earnedFixedGross = totalFixedGross.subtract(preJoiningDeduction).subtract(lopAmount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            earnedFixedGross = totalFixedGross.subtract(prorationDeduction).subtract(lopAmount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
         }
 
         // Pro-rata ratio for component breakdown with full precision
@@ -745,10 +877,14 @@ public class PayrollProcessingService {
         BigDecimal otAmount = otRate.multiply(BigDecimal.valueOf(otHours)).setScale(2, RoundingMode.HALF_UP);
 
         // 5. Arrears & Total Gross Pay = Earned Fixed Gross + Overtime + Ad-Hoc Bonus + Arrears
-        BigDecimal arrears = input.getArrearsAmount() != null ? input.getArrearsAmount() : BigDecimal.ZERO;
-        if (arrears.compareTo(BigDecimal.ZERO) == 0 && arrearsService != null) {
-            arrears = arrearsService.calculatePendingArrearsTotalForEmployee(emp.getId(), month, year);
+        BigDecimal inputArrears = input.getArrearsAmount() != null ? input.getArrearsAmount() : BigDecimal.ZERO;
+        BigDecimal pendingArrears = BigDecimal.ZERO;
+        if (arrearsService != null) {
+            pendingArrears = prefetchedArrears != null
+                    ? prefetchedArrears
+                    : arrearsService.calculatePendingArrearsTotalForEmployee(emp.getId(), month, year);
         }
+        BigDecimal arrears = inputArrears.max(pendingArrears);
         BigDecimal totalGross = earnedFixedGross.add(otAmount).add(adHocBonus).add(arrears).setScale(2, RoundingMode.HALF_UP);
 
         // 6. Statutory Deductions: Zeroed if paidDays == 0 and totalGross == 0 to avoid false liabilities
@@ -782,11 +918,19 @@ public class PayrollProcessingService {
         } else if (totalGross.compareTo(BigDecimal.ZERO) <= 0) {
             calcTds = BigDecimal.ZERO;
         } else {
-            // Project annual taxable income: regular monthly earned gross annualized + one-time sums (bonuses & arrears)
-            // This prevents distorting annual tax projection with a 12x multiplier on one-time payouts
-            BigDecimal annualProjectedTaxable = earnedFixedGross.multiply(BigDecimal.valueOf(12)).add(adHocBonus).add(arrears);
-            BigDecimal annualTax = taxCalculatorFactory.getStrategy(regime).calculateAnnualTax(annualProjectedTaxable, declaration);
-            calcTds = annualTax.divide(BigDecimal.valueOf(12), 2, RoundingMode.HALF_UP);
+            // Project annual taxable income on regular fixed gross + incremental tax on one-time payouts (OT, bonus, arrears)
+            BigDecimal annualRegularTaxable = totalFixedGross.multiply(BigDecimal.valueOf(12));
+            BigDecimal oneTimeTaxable = otAmount.add(adHocBonus).add(arrears);
+            var taxStrategy = taxCalculatorFactory.getStrategy(regime);
+            BigDecimal regularAnnualTax = taxStrategy.calculateAnnualTax(annualRegularTaxable, declaration);
+            BigDecimal monthlyRegularTax = regularAnnualTax.divide(BigDecimal.valueOf(12), 2, RoundingMode.HALF_UP);
+            BigDecimal incrementalTax = oneTimeTaxable.compareTo(BigDecimal.ZERO) > 0
+                    ? taxStrategy.calculateAnnualTax(annualRegularTaxable.add(oneTimeTaxable), declaration)
+                            .subtract(regularAnnualTax)
+                            .max(BigDecimal.ZERO)
+                            .setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            calcTds = monthlyRegularTax.add(incrementalTax);
         }
 
         // 8. Total Deductions = Statutory + Ad-Hoc Deduction + TDS
@@ -796,9 +940,11 @@ public class PayrollProcessingService {
         BigDecimal netPay = totalGross.subtract(totalDeductions).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
 
         // Find existing record to preserve ID or create new
-        PayrollRecord record = payrollRecordRepository
-                .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
-                .orElseGet(PayrollRecord::new);
+        PayrollRecord record = prefetchedRecord != null
+                ? prefetchedRecord
+                : payrollRecordRepository
+                        .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), month, year)
+                        .orElseGet(PayrollRecord::new);
 
         record.setEmployeeId(emp.getId());
         record.setEmployeeName(emp.getFirstName() + " " + emp.getLastName());
@@ -881,6 +1027,10 @@ public class PayrollProcessingService {
         BigDecimal fixedGross = salaryStructureRepository.findByEmployeeIdAndIsActiveTrue(i.getEmployeeId())
                 .map(SalaryStructure::getTotalFixedGross)
                 .orElse(BigDecimal.valueOf(40000.0));
+        return mapToMonthlyPayrollInputDto(i, emp, fixedGross);
+    }
+
+    private MonthlyPayrollInputDto mapToMonthlyPayrollInputDto(MonthlyPayrollInput i, Employee emp, BigDecimal fixedGross) {
 
         return MonthlyPayrollInputDto.builder()
                 .id(i.getId())

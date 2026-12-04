@@ -19,6 +19,7 @@ public class TambolaWebSocketHandler extends TextWebSocketHandler {
 
     private final TambolaWebSocketSessionManager sessionManager;
     private final ObjectMapper objectMapper;
+    private final com.example.hr_management_backend.core.security.JwtUtils jwtUtils;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -30,6 +31,26 @@ public class TambolaWebSocketHandler extends TextWebSocketHandler {
         }
 
         Map<String, String> params = parseQueryParams(uri.getQuery());
+        String token = params.get("token");
+        if (token == null || token.isBlank()) {
+            log.warn("Rejected unauthenticated Tambola WebSocket connection: missing JWT token");
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
+        try {
+            io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
+            if (jwtUtils.isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
+                log.warn("Rejected Tambola WebSocket connection: JWT token has been revoked");
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+        } catch (Exception e) {
+            log.warn("Rejected unauthorized Tambola WebSocket connection: invalid JWT token: {}", e.getMessage());
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
         String roomCode = params.get("roomCode");
 
         if (roomCode == null || roomCode.isBlank()) {
@@ -38,15 +59,16 @@ public class TambolaWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        sessionManager.registerSession(roomCode, session);
+        WebSocketSession safeSession = new org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator(session, 10_000, 512 * 1024);
+        sessionManager.registerSession(roomCode, safeSession);
 
         // Send connection acknowledgement
         Map<String, Object> ack = Map.of(
                 "type", "CONNECTED",
                 "roomCode", roomCode.toUpperCase(),
-                "sessionId", session.getId()
+                "sessionId", safeSession.getId()
         );
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
+        safeSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
     }
 
     @Override

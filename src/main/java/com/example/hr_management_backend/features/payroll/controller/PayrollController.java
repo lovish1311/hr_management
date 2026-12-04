@@ -39,7 +39,7 @@ public class PayrollController {
 
     @PostMapping("/structure")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN') or hasAuthority('SALARY_STRUCTURE_MANAGE')")
-    public ResponseEntity<SalaryStructureDto> saveSalaryStructure(@RequestBody SalaryStructureDto dto) {
+    public ResponseEntity<SalaryStructureDto> saveSalaryStructure(@jakarta.validation.Valid @RequestBody SalaryStructureDto dto) {
         return ResponseEntity.ok(processingService.saveSalaryStructure(dto));
     }
 
@@ -57,7 +57,7 @@ public class PayrollController {
 
     @PostMapping("/inputs")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<MonthlyPayrollInputDto> saveMonthlyPayrollInput(@RequestBody MonthlyPayrollInputDto dto) {
+    public ResponseEntity<MonthlyPayrollInputDto> saveMonthlyPayrollInput(@jakarta.validation.Valid @RequestBody MonthlyPayrollInputDto dto) {
         return ResponseEntity.ok(processingService.saveMonthlyPayrollInput(dto));
     }
 
@@ -160,6 +160,7 @@ public class PayrollController {
     }
 
     @GetMapping({"/payslip/{recordId}", "/records/{recordId}"})
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<PayrollRecordDto> getPayslipById(@PathVariable UUID recordId, Authentication authentication) {
         PayrollRecordDto dto = processingService.getPayslipById(recordId);
         boolean isPayrollAdmin = authentication != null && authentication.getAuthorities().stream()
@@ -230,7 +231,7 @@ public class PayrollController {
 
     @PostMapping("/arrears")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<ArrearsDto> recordArrears(@RequestBody ArrearsDto dto) {
+    public ResponseEntity<ArrearsDto> recordArrears(@jakarta.validation.Valid @RequestBody ArrearsDto dto) {
         return ResponseEntity.ok(arrearsService.recordManualArrears(dto));
     }
 

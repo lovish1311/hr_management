@@ -22,33 +22,33 @@ public class OldRegimeTaxStrategy implements TaxCalculationStrategy {
     @Override
     public BigDecimal calculateAnnualTax(BigDecimal annualGrossTaxable, TaxDeclarationDto declaration) {
         if (annualGrossTaxable == null || annualGrossTaxable.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
         BigDecimal deductions = STANDARD_DEDUCTION;
         if (declaration != null) {
             if (declaration.getSection80C() != null) {
-                deductions = deductions.add(declaration.getSection80C().min(MAX_80C));
+                deductions = deductions.add(declaration.getSection80C().max(BigDecimal.ZERO).min(MAX_80C));
             }
             if (declaration.getSection80D() != null) {
-                deductions = deductions.add(declaration.getSection80D().min(MAX_80D));
+                deductions = deductions.add(declaration.getSection80D().max(BigDecimal.ZERO).min(MAX_80D));
             }
             if (declaration.getHraExemption() != null) {
-                deductions = deductions.add(declaration.getHraExemption());
+                deductions = deductions.add(declaration.getHraExemption().max(BigDecimal.ZERO));
             }
             if (declaration.getOtherDeductions() != null) {
-                deductions = deductions.add(declaration.getOtherDeductions());
+                deductions = deductions.add(declaration.getOtherDeductions().max(BigDecimal.ZERO));
             }
         }
 
         BigDecimal taxableIncome = annualGrossTaxable.subtract(deductions);
         if (taxableIncome.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
         // Section 87A rebate for Old Regime (up to 5,00,000 taxable)
         if (taxableIncome.compareTo(REBATE_LIMIT) <= 0) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
         BigDecimal tax = BigDecimal.ZERO;
@@ -83,7 +83,7 @@ public class OldRegimeTaxStrategy implements TaxCalculationStrategy {
         }
 
         if (monthlyTaxableGross == null || monthlyTaxableGross.compareTo(BigDecimal.ZERO) <= 0) {
-            return BigDecimal.ZERO;
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
 
         BigDecimal annualized = monthlyTaxableGross.multiply(BigDecimal.valueOf(12));

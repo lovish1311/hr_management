@@ -116,7 +116,15 @@ public class SessionOverlapRule implements LeavePolicyRule {
         }
         if (req.getStartTime() != null && req.getEndTime() != null
                 && existing.getStartTime() != null && existing.getEndTime() != null) {
-            return req.getStartTime().isBefore(existing.getEndTime()) && req.getEndTime().isAfter(existing.getStartTime());
+            int reqStart = req.getStartTime().getHour() * 60 + req.getStartTime().getMinute();
+            int reqEnd = req.getEndTime().getHour() * 60 + req.getEndTime().getMinute();
+            if (reqEnd <= reqStart) reqEnd += 1440;
+
+            int extStart = existing.getStartTime().getHour() * 60 + existing.getStartTime().getMinute();
+            int extEnd = existing.getEndTime().getHour() * 60 + existing.getEndTime().getMinute();
+            if (extEnd <= extStart) extEnd += 1440;
+
+            return reqStart < extEnd && reqEnd > extStart;
         }
         return true;
     }

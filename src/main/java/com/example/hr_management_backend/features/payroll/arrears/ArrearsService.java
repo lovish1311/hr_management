@@ -47,10 +47,21 @@ public class ArrearsService {
         Employee emp = employeeRepository.findById(dto.getEmployeeId())
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + dto.getEmployeeId()));
 
+        String targetMonth = dto.getTargetMonth() != null && !dto.getTargetMonth().isBlank()
+                ? java.time.Month.of(parseMonthNumber(dto.getTargetMonth())).name()
+                : LocalDate.now().getMonth().name();
+        int targetYear = dto.getTargetYear() != null ? dto.getTargetYear() : LocalDate.now().getYear();
+
+        payrollRecordRepository.findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(emp.getId(), targetMonth, targetYear)
+                .filter(pr -> pr.getStatus() == PayrollStatus.PUBLISHED)
+                .ifPresent(pr -> {
+                    throw new IllegalStateException("Cannot record manual arrears for an already PUBLISHED payroll cycle: " + targetMonth + " " + targetYear);
+                });
+
         ArrearsRecord record = ArrearsRecord.builder()
                 .employeeId(emp.getId())
-                .targetMonth(dto.getTargetMonth() != null ? dto.getTargetMonth().toUpperCase() : LocalDate.now().getMonth().name())
-                .targetYear(dto.getTargetYear() != null ? dto.getTargetYear() : LocalDate.now().getYear())
+                .targetMonth(targetMonth)
+                .targetYear(targetYear)
                 .sourceMonth(dto.getSourceMonth() != null ? dto.getSourceMonth().toUpperCase() : null)
                 .sourceYear(dto.getSourceYear())
                 .arrearsAmount(dto.getArrearsAmount())
@@ -117,10 +128,30 @@ public class ArrearsService {
                 .filter(r -> r.getEmployeeId().equals(employeeId))
                 .collect(Collectors.toList());
 
+        if (list.isEmpty()) return;
         for (ArrearsRecord r : list) {
             r.setIsProcessed(true);
             r.setProcessedRecordId(payrollRecordId);
-            arrearsRecordRepository.save(r);
+        }
+        arrearsRecordRepository.saveAll(list);
+    }
+
+    @Transactional
+    public void markArrearsAsProcessedBatch(Map<Long, UUID> employeeToRecordId, String targetMonth, Integer targetYear) {
+        if (employeeToRecordId == null || employeeToRecordId.isEmpty()) return;
+        List<ArrearsRecord> pending = arrearsRecordRepository
+                .findByTargetMonthIgnoreCaseAndTargetYearAndIsProcessedFalse(targetMonth, targetYear);
+        List<ArrearsRecord> toUpdate = new ArrayList<>();
+        for (ArrearsRecord r : pending) {
+            UUID recordId = employeeToRecordId.get(r.getEmployeeId());
+            if (recordId != null) {
+                r.setIsProcessed(true);
+                r.setProcessedRecordId(recordId);
+                toUpdate.add(r);
+            }
+        }
+        if (!toUpdate.isEmpty()) {
+            arrearsRecordRepository.saveAll(toUpdate);
         }
     }
 
@@ -155,28 +186,41 @@ public class ArrearsService {
             String mName = cur.getMonth().name();
             int y = cur.getYear();
 
+            if (arrearsRecordRepository.existsByEmployeeIdAndSourceMonthIgnoreCaseAndSourceYear(employeeId, mName, y)) {
+                cur = cur.plusMonths(1);
+                continue;
+            }
+
             Optional<PayrollRecord> pastRecordOpt = payrollRecordRepository
                     .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(employeeId, mName, y);
 
             if (pastRecordOpt.isPresent() && pastRecordOpt.get().getStatus() == PayrollStatus.PUBLISHED) {
-                BigDecimal pastGross = pastRecordOpt.get().getMasterFixedGross();
+                PayrollRecord pastRecord = pastRecordOpt.get();
+                BigDecimal pastGross = pastRecord.getMasterFixedGross();
                 BigDecimal newGross = currentStruct.getTotalFixedGross();
 
                 if (newGross.compareTo(pastGross) > 0) {
                     BigDecimal diff = newGross.subtract(pastGross);
-                    ArrearsRecord record = ArrearsRecord.builder()
-                            .employeeId(employeeId)
-                            .targetMonth(currentMonth.toUpperCase())
-                            .targetYear(currentYear)
-                            .sourceMonth(mName)
-                            .sourceYear(y)
-                            .arrearsAmount(diff)
-                            .reason("Automatic arrears from salary hike effective " + effDate + " (Differential for " + mName + " " + y + ")")
-                            .isProcessed(false)
-                            .build();
+                    if (pastRecord.getTotalDaysInMonth() != null && pastRecord.getTotalDaysInMonth() > 0 && pastRecord.getPaidDays() != null) {
+                        BigDecimal proration = BigDecimal.valueOf(pastRecord.getPaidDays())
+                                .divide(BigDecimal.valueOf(pastRecord.getTotalDaysInMonth()), 6, java.math.RoundingMode.HALF_UP);
+                        diff = diff.multiply(proration).setScale(2, java.math.RoundingMode.HALF_UP);
+                    }
+                    if (diff.compareTo(BigDecimal.ZERO) > 0) {
+                        ArrearsRecord record = ArrearsRecord.builder()
+                                .employeeId(employeeId)
+                                .targetMonth(currentMonth.toUpperCase())
+                                .targetYear(currentYear)
+                                .sourceMonth(mName)
+                                .sourceYear(y)
+                                .arrearsAmount(diff)
+                                .reason("Automatic arrears from salary hike effective " + effDate + " (Differential for " + mName + " " + y + ")")
+                                .isProcessed(false)
+                                .build();
 
-                    ArrearsRecord saved = arrearsRecordRepository.save(record);
-                    proposed.add(mapToDto(saved, emp));
+                        ArrearsRecord saved = arrearsRecordRepository.save(record);
+                        proposed.add(mapToDto(saved, emp));
+                    }
                 }
             }
             cur = cur.plusMonths(1);
@@ -204,13 +248,20 @@ public class ArrearsService {
     }
 
     private int parseMonthNumber(String monthStr) {
+        if (monthStr == null || monthStr.isBlank()) {
+            throw new IllegalArgumentException("Month is required.");
+        }
+        String trimmed = monthStr.trim();
         try {
-            return Integer.parseInt(monthStr);
-        } catch (Exception ignored) {}
+            int num = Integer.parseInt(trimmed);
+            if (num >= 1 && num <= 12) {
+                return num;
+            }
+        } catch (NumberFormatException ignored) {}
         try {
-            return java.time.Month.valueOf(monthStr.toUpperCase()).getValue();
+            return java.time.Month.valueOf(trimmed.toUpperCase()).getValue();
         } catch (Exception e) {
-            return LocalDate.now().getMonthValue();
+            throw new IllegalArgumentException("Invalid month: " + monthStr);
         }
     }
 }

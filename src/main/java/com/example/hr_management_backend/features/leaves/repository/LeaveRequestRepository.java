@@ -28,7 +28,15 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
            "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false)")
     boolean isEmployeeOnApprovedLeave(@Param("employeeId") Long employeeId, @Param("targetDate") LocalDate targetDate);
 
-    @Query("SELECT COUNT(lr) FROM LeaveRequest lr WHERE lr.status = 'APPROVED' AND :targetDate BETWEEN lr.startDate AND lr.endDate")
+    @Query("SELECT DISTINCT lr.employeeId FROM LeaveRequest lr WHERE lr.employeeId IN :employeeIds " +
+           "AND lr.status = 'APPROVED' AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
+           "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false)")
+    List<Long> findEmployeeIdsOnApprovedLeave(@Param("employeeIds") List<Long> employeeIds, @Param("targetDate") LocalDate targetDate);
+
+    @Query("SELECT COUNT(DISTINCT lr.employeeId) FROM LeaveRequest lr WHERE lr.status = 'APPROVED' " +
+           "AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
+           "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false) " +
+           "AND UPPER(COALESCE(lr.leaveType, '')) NOT IN ('WORK_FROM_HOME', 'WFH')")
     int countActiveLeavesOnDate(@Param("targetDate") LocalDate targetDate);
 
     /**
@@ -137,9 +145,15 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
      */
     @Query("SELECT lr.id, CONCAT(e.firstName, ' ', e.lastName), CAST(lr.startDate AS string), CAST(lr.endDate AS string), COALESCE(lr.reason, 'N/A') " +
            "FROM LeaveRequest lr, Employee e " +
-           "WHERE lr.employeeId = e.id AND lr.status = 'PENDING' " +
+           "WHERE lr.employeeId = e.id AND lr.status IN ('PENDING', 'CANCEL_REQUESTED') " +
            "ORDER BY lr.createdAt DESC")
-    List<Object[]> findPendingLeavesWithEmployeeDetails();
+    List<Object[]> findPendingLeavesWithEmployeeDetails(org.springframework.data.domain.Pageable pageable);
+
+    @Query("SELECT lr.id, CONCAT(e.firstName, ' ', e.lastName), CAST(lr.startDate AS string), CAST(lr.endDate AS string), COALESCE(lr.reason, 'N/A') " +
+           "FROM LeaveRequest lr, Employee e " +
+           "WHERE lr.employeeId = e.id AND e.manager.id = :managerId AND lr.status IN ('PENDING', 'CANCEL_REQUESTED') " +
+           "ORDER BY lr.createdAt DESC")
+    List<Object[]> findPendingLeavesForManager(@Param("managerId") Long managerId, org.springframework.data.domain.Pageable pageable);
 
     @Query("SELECT COALESCE(SUM(lr.totalDays), 0.0) FROM LeaveRequest lr WHERE lr.employeeId = :employeeId " +
            "AND lr.status = 'PENDING' AND UPPER(lr.leaveType) IN ('EARNED', 'EARNED_LEAVE') " +

@@ -41,10 +41,10 @@ public class HolidayController {
 
         int activeYear = (year != null) ? year : Year.now().getValue();
 
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         // If employeeId is not supplied in query, try to derive from current authenticated user
         if (employeeId == null) {
             try {
-                Authentication auth = SecurityContextHolder.getContext().getAuthentication();
                 if (auth != null && auth.isAuthenticated() && !auth.getName().equals("anonymousUser")) {
                     User user = authService.getCurrentUser(auth.getName());
                     if (user != null && user.getEmployeeId() != null) {
@@ -53,6 +53,18 @@ public class HolidayController {
                 }
             } catch (Exception e) {
                 log.debug("Could not resolve employeeId from authentication: {}", e.getMessage());
+            }
+        } else if (auth != null && auth.isAuthenticated() && !auth.getName().equals("anonymousUser")) {
+            boolean isPrivileged = auth.getAuthorities().stream()
+                    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                    .anyMatch(a -> a.equals("ROLE_SUPER_ADMIN") || a.equals("ROLE_ADMIN")
+                            || a.equals("ROLE_HR") || a.equals("ROLE_HR_ADMIN"));
+            if (!isPrivileged) {
+                User caller = authService.getCurrentUser(auth.getName());
+                if (caller == null || !employeeId.equals(caller.getEmployeeId())) {
+                    throw new org.springframework.security.access.AccessDeniedException(
+                            "Access denied: cannot view another employee's holiday calendar");
+                }
             }
         }
 

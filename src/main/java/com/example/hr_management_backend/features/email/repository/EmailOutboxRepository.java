@@ -30,7 +30,11 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutbox, Long> 
 
     @org.springframework.transaction.annotation.Transactional
     @Modifying
-    @Query("UPDATE EmailOutbox e SET e.status = 'PROCESSING', e.updatedAt = :now WHERE e.id IN :ids")
+    @Query("UPDATE EmailOutbox e " +
+           "SET e.retryCount = CASE WHEN e.status = 'PROCESSING' THEN COALESCE(e.retryCount, 0) + 1 ELSE e.retryCount END, " +
+           "    e.status = 'PROCESSING', " +
+           "    e.updatedAt = :now " +
+           "WHERE e.id IN :ids")
     int markAsProcessing(@Param("ids") List<Long> ids, @Param("now") LocalDateTime now);
 
     List<EmailOutbox> findAllByIdIn(List<Long> ids);

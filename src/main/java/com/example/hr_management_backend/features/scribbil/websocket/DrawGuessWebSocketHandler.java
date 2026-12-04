@@ -98,7 +98,8 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        sessionManager.registerSession(roomCode, employeeId, employeeEmail, employeeName, session);
+        WebSocketSession safeSession = new org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator(session, 10_000, 512 * 1024);
+        sessionManager.registerSession(roomCode, employeeId, employeeEmail, employeeName, safeSession);
 
         gameService.handlePlayerReconnect(roomCode, employeeId);
 
@@ -107,9 +108,9 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                 "type", "CONNECTED",
                 "roomCode", roomCode.toUpperCase(),
                 "employeeId", employeeId != null ? employeeId : 0,
-                "sessionId", session.getId()
+                "sessionId", safeSession.getId()
         );
-        session.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
+        safeSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
 
         // Synchronize existing drawing strokes to connecting session
         List<DrawStrokeDto> history = gameService.getCanvasHistory(roomCode);
@@ -119,7 +120,7 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                     "roomCode", roomCode.toUpperCase(),
                     "strokes", history
             );
-            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(sync)));
+            safeSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(sync)));
         }
     }
 
@@ -139,7 +140,9 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                         "type", "PONG",
                         "timestamp", System.currentTimeMillis()
                 );
-                session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
+                synchronized (session) {
+                    session.sendMessage(new TextMessage(objectMapper.writeValueAsString(pong)));
+                }
                 return;
             }
 
@@ -147,6 +150,7 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
 
             switch (type.toUpperCase()) {
                 case "STROKE" -> {
+                    if (isRateLimited(employeeId, "STROKE", 60, 1000L)) return;
                     DrawStrokeDto stroke = objectMapper.treeToValue(root.path("stroke"), DrawStrokeDto.class);
                     if (stroke != null) {
                         stroke.setRoomCode(roomCode);
@@ -156,6 +160,7 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                 case "CLEAR" -> gameService.clearCanvas(roomCode, employeeId);
                 case "UNDO" -> gameService.undoStroke(roomCode, employeeId);
                 case "GUESS" -> {
+                    if (isRateLimited(employeeId, "GUESS", 5, 5000L)) return;
                     String guess = root.path("guess").asText("");
                     gameService.submitGuess(roomCode, guess, employeeEmail);
                 }
@@ -165,6 +170,7 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
                 }
                 case "START_GAME" -> gameService.startGame(roomCode, employeeEmail);
                 case "CHAT" -> {
+                    if (isRateLimited(employeeId, "CHAT", 5, 5000L)) return;
                     String chatText = root.path("message").asText("");
                     if (!chatText.isBlank()) {
 
@@ -224,5 +230,24 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             }
         }
         return params;
+    }
+
+    private final java.util.Map<String, java.util.Deque<Long>> rateLimitBuckets = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean isRateLimited(Long employeeId, String action, int maxRequests, long windowMs) {
+        if (employeeId == null) return false;
+        String key = employeeId + ":" + action;
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> timestamps = rateLimitBuckets.computeIfAbsent(key, k -> new java.util.ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && now - timestamps.peekFirst() > windowMs) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= maxRequests) {
+                return true;
+            }
+            timestamps.addLast(now);
+            return false;
+        }
     }
 }

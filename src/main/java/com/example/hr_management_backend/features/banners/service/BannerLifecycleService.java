@@ -4,7 +4,10 @@ import com.example.hr_management_backend.features.banners.model.Banner;
 import com.example.hr_management_backend.features.banners.model.BannerCategory;
 import com.example.hr_management_backend.features.banners.model.BannerType;
 import com.example.hr_management_backend.features.banners.model.CelebrationType;
+import com.example.hr_management_backend.features.banners.repository.BannerCommentReactionRepository;
+import com.example.hr_management_backend.features.banners.repository.BannerCommentRepository;
 import com.example.hr_management_backend.features.banners.repository.BannerReactionRepository;
+import com.example.hr_management_backend.features.notifications.repository.OutboxNotificationRepository;
 import com.example.hr_management_backend.features.banners.repository.BannerRepository;
 import com.example.hr_management_backend.features.employees.model.Employee;
 import com.example.hr_management_backend.features.employees.repository.EmployeeRepository;
@@ -28,6 +31,9 @@ public class BannerLifecycleService {
 
     private final BannerRepository bannerRepository;
     private final BannerReactionRepository bannerReactionRepository;
+    private final BannerCommentRepository bannerCommentRepository;
+    private final BannerCommentReactionRepository bannerCommentReactionRepository;
+    private final OutboxNotificationRepository outboxNotificationRepository;
     private final EmployeeRepository employeeRepository;
     private final CacheManager cacheManager;
 
@@ -150,6 +156,9 @@ public class BannerLifecycleService {
 
         if (!expiredCelebrations.isEmpty()) {
             List<Long> bannerIds = expiredCelebrations.stream().map(Banner::getId).toList();
+            bannerCommentReactionRepository.deleteByBannerIdIn(bannerIds);
+            bannerCommentRepository.deleteByBannerIdIn(bannerIds);
+            outboxNotificationRepository.deleteByBannerIdIn(bannerIds);
             bannerReactionRepository.deleteByBannerIdIn(bannerIds);
             bannerRepository.deleteAllInBatch(expiredCelebrations);
             log.info("Purged {} expired automated celebration banners in batch prior to {}", expiredCelebrations.size(), cutoff);
@@ -157,12 +166,26 @@ public class BannerLifecycleService {
     }
 
     private void evictBannerCache() {
-        if (cacheManager != null) {
-            Cache cache = cacheManager.getCache("banner_candidates");
-            if (cache != null) {
-                cache.clear();
-                log.info("banner_candidates cache evicted successfully.");
+        Runnable evict = () -> {
+            if (cacheManager != null) {
+                Cache cache = cacheManager.getCache("banner_candidates");
+                if (cache != null) {
+                    cache.clear();
+                    log.info("banner_candidates cache evicted successfully.");
+                }
             }
+        };
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            evict.run();
+                        }
+                    }
+            );
+        } else {
+            evict.run();
         }
     }
 

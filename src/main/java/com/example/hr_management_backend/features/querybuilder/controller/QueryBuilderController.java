@@ -22,7 +22,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/query-builder")
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 @Slf4j
 public class QueryBuilderController {
@@ -91,8 +90,8 @@ public class QueryBuilderController {
 
     @GetMapping("/templates/{id}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<QueryTemplateDto> getTemplateById(@PathVariable Long id) {
-        return ResponseEntity.ok(templateService.getTemplateById(id));
+    public ResponseEntity<QueryTemplateDto> getTemplateById(@PathVariable Long id, Authentication auth) {
+        return ResponseEntity.ok(templateService.getTemplateById(id, resolveEmployeeId(auth), isAdminOrHr(auth)));
     }
 
     @PostMapping("/templates")
@@ -111,14 +110,21 @@ public class QueryBuilderController {
             @RequestBody QueryTemplateDto dto,
             Authentication auth) {
         Long empId = resolveEmployeeId(auth);
-        return ResponseEntity.ok(templateService.updateTemplate(id, dto, empId));
+        return ResponseEntity.ok(templateService.updateTemplate(id, dto, empId, isAdminOrHr(auth)));
     }
 
     @DeleteMapping("/templates/{id}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<Void> deleteTemplate(@PathVariable Long id) {
-        templateService.deleteTemplate(id);
+    public ResponseEntity<Void> deleteTemplate(@PathVariable Long id, Authentication auth) {
+        templateService.deleteTemplate(id, resolveEmployeeId(auth), isAdminOrHr(auth));
         return ResponseEntity.noContent().build();
+    }
+
+    private boolean isAdminOrHr(Authentication auth) {
+        if (auth == null) return false;
+        return auth.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(a -> a.equals("ROLE_SUPER_ADMIN") || a.equals("ROLE_ADMIN") || a.equals("ROLE_HR"));
     }
 
     private Long resolveEmployeeId(Authentication auth) {

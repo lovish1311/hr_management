@@ -14,6 +14,7 @@ import java.util.Optional;
 public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long> {
 
     Optional<LeaveBalance> findByEmployeeIdAndYear(Long employeeId, Integer year);
+    java.util.List<LeaveBalance> findByEmployeeIdInAndYear(java.util.List<Long> employeeIds, Integer year);
     java.util.List<LeaveBalance> findByEmployeeId(Long employeeId);
     java.util.List<LeaveBalance> findByYear(Integer year);
 

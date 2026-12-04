@@ -22,7 +22,7 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> 
     @Query("SELECT d.token FROM DeviceToken d WHERE d.employeeId IN :employeeIds")
     List<String> findTokensByEmployeeIds(@Param("employeeIds") Collection<Long> employeeIds);
 
-    @Query("SELECT d.token FROM DeviceToken d")
+    @Query("SELECT d.token FROM DeviceToken d JOIN Employee e ON d.employeeId = e.id WHERE e.status IN ('ACTIVE', 'PROBATION')")
     List<String> findAllActiveTokens();
 
     @Modifying
@@ -30,6 +30,6 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> 
     int deleteByTokenIn(@Param("tokens") Collection<String> tokens);
 
     @Modifying
-    @Query("DELETE FROM DeviceToken d WHERE d.token = :token")
-    int deleteByToken(@Param("token") String token);
+    @Query("DELETE FROM DeviceToken d WHERE d.token = :token AND d.employeeId = :employeeId")
+    int deleteByTokenAndEmployeeId(@Param("token") String token, @Param("employeeId") Long employeeId);
 }

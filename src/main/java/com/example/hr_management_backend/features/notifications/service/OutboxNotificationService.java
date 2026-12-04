@@ -93,7 +93,7 @@ public class OutboxNotificationService {
 
         for (OutboxNotification n : dueList) {
             // Atomic state transition: claim item so no other replica dispatches it
-            int claimed = outboxRepository.transitionStatus(n.getId(), OutboxStatus.PROCESSING, OutboxStatus.PENDING);
+            int claimed = outboxRepository.claimNotification(n.getId(), now, staleThreshold);
             if (claimed == 0) {
                 // Another replica or worker claimed this notification concurrently
                 continue;

@@ -50,8 +50,9 @@ public class PayrollReconciliationService {
         allEmpIds.addAll(curMap.keySet());
         allEmpIds.addAll(prevMap.keySet());
 
-        Map<Long, Employee> empMap = employeeRepository.findAllById(allEmpIds).stream()
-                .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Employee> empMap = allEmpIds.isEmpty() ? Map.of() :
+                employeeRepository.findAllById(allEmpIds).stream()
+                        .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
 
         List<EmployeePayrollVarianceDto> variances = new ArrayList<>();
 
@@ -113,10 +114,14 @@ public class PayrollReconciliationService {
                 tag = VarianceTag.EXIT_SEPARATED;
                 reason = "Exited / not on payroll for " + currentMonth + " " + currentYear;
             } else if (grossDiff.compareTo(BigDecimal.valueOf(10)) > 0) {
-                tag = VarianceTag.SALARY_INCREASE;
-                if (cur.getAdHocBonus() != null && cur.getAdHocBonus().compareTo(BigDecimal.ZERO) > 0) {
+                if (cur.getArrearsAmount() != null && cur.getArrearsAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    tag = VarianceTag.ARREARS_ADDED;
+                    reason = "Earnings increased (+INR " + grossDiff.setScale(0, RoundingMode.HALF_UP) + ") with arrears of INR " + cur.getArrearsAmount().setScale(0, RoundingMode.HALF_UP);
+                } else if (cur.getAdHocBonus() != null && cur.getAdHocBonus().compareTo(BigDecimal.ZERO) > 0) {
+                    tag = VarianceTag.BONUS_ADDED;
                     reason = "Earnings increased (+INR " + grossDiff.setScale(0, RoundingMode.HALF_UP) + ") with bonus of INR " + cur.getAdHocBonus().setScale(0, RoundingMode.HALF_UP);
                 } else {
+                    tag = VarianceTag.SALARY_INCREASE;
                     reason = "Salary increase / lower deductions vs previous month (+INR " + grossDiff.setScale(0, RoundingMode.HALF_UP) + ")";
                 }
             } else if (grossDiff.compareTo(BigDecimal.valueOf(-10)) < 0) {
@@ -192,23 +197,24 @@ public class PayrollReconciliationService {
         if (monthStr == null || monthStr.isBlank()) {
             return LocalDate.now().getMonth().name();
         }
-        String clean = monthStr.trim().toUpperCase();
-        try {
-            int num = Integer.parseInt(clean);
-            return Month.of(num).name();
-        } catch (NumberFormatException e) {
-            return clean;
-        }
+        return Month.of(parseMonthNumber(monthStr)).name();
     }
 
     private int parseMonthNumber(String monthStr) {
+        if (monthStr == null || monthStr.isBlank()) {
+            throw new IllegalArgumentException("Month is required.");
+        }
+        String clean = monthStr.trim();
         try {
-            return Integer.parseInt(monthStr);
-        } catch (Exception ignored) {}
+            int num = Integer.parseInt(clean);
+            if (num >= 1 && num <= 12) {
+                return num;
+            }
+        } catch (NumberFormatException ignored) {}
         try {
-            return Month.valueOf(monthStr.toUpperCase()).getValue();
+            return Month.valueOf(clean.toUpperCase()).getValue();
         } catch (Exception e) {
-            return LocalDate.now().getMonthValue();
+            throw new IllegalArgumentException("Invalid month: " + monthStr);
         }
     }
 }

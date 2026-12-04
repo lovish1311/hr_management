@@ -34,4 +34,8 @@ public interface BannerCommentRepository extends JpaRepository<BannerComment, Lo
     @Modifying
     @Query("DELETE FROM BannerComment c WHERE c.bannerId = :bannerId")
     void deleteByBannerId(@Param("bannerId") Long bannerId);
+
+    @Modifying
+    @Query("DELETE FROM BannerComment c WHERE c.bannerId IN :bannerIds")
+    void deleteByBannerIdIn(@Param("bannerIds") java.util.Collection<Long> bannerIds);
 }

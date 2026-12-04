@@ -248,7 +248,7 @@ public class AuthServiceImpl implements AuthService {
                 .userId(user.getId())
                 .email(cleanEmail)
                 .tokenHash(tokenHash)
-                .expiresAt(LocalDateTime.now().plusMinutes(15))
+                .expiresAt(LocalDateTime.now().plusHours(1))
                 .used(false)
                 .attemptCount(0)
                 .build();
@@ -338,18 +338,19 @@ public class AuthServiceImpl implements AuthService {
             throw new IllegalStateException("This activation key is already being processed or has expired. Please try signing in.");
         }
 
-        user.setPassword(passwordEncoder.encode(newPassword));
-        user.setIsActivated(true);
-        user.setAccountStatus("ACTIVE");
-        userRepository.save(user);
+        // Reload User after clearAutomatically = true detached previous entities
+        User managedUser = userRepository.findById(token.getUserId())
+                .orElseThrow(() -> new com.example.hr_management_backend.core.exception.ResourceNotFoundException("User account not found"));
 
-        token.setUsed(true);
-        token.setUsedAt(LocalDateTime.now());
-        userActivationTokenRepository.save(token);
-        userActivationTokenRepository.invalidateActiveTokensForUser(user.getId());
+        managedUser.setPassword(passwordEncoder.encode(newPassword));
+        managedUser.setIsActivated(true);
+        managedUser.setAccountStatus("ACTIVE");
+        userRepository.save(managedUser);
 
-        log.info("[Account Activation] Account activated successfully for user: {}", user.getEmail());
-        return user.getEmail();
+        userActivationTokenRepository.invalidateActiveTokensForUser(managedUser.getId());
+
+        log.info("[Account Activation] Account activated successfully for user: {}", managedUser.getEmail());
+        return managedUser.getEmail();
     }
 
     @Override

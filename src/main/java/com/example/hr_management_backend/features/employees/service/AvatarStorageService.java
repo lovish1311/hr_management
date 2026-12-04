@@ -61,6 +61,7 @@ public class AvatarStorageService {
      * overwrite to prevent orphan storage leaks and race conditions.
      */
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
     public String uploadAvatar(Long employeeId, MultipartFile file) {
         validateFile(file);
 
@@ -147,6 +148,7 @@ public class AvatarStorageService {
      * Removes the profile picture for an employee.
      */
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
     public void removeAvatar(Long employeeId) {
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with ID: " + employeeId));

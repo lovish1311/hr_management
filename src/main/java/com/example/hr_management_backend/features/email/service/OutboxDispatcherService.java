@@ -78,11 +78,15 @@ public class OutboxDispatcherService {
 
         log.info("[Outbox Dispatcher] Claimed batch of {} outbox email(s) via SKIP LOCKED", claimedList.size());
         for (EmailOutbox item : claimedList) {
-            processSingleOutboxItem(item, now);
+            processSingleOutboxItem(item);
         }
     }
 
-    private void processSingleOutboxItem(EmailOutbox item, LocalDateTime now) {
+    private void processSingleOutboxItem(EmailOutbox item) {
+        if (item.getRetryCount() != null && item.getRetryCount() >= 5) {
+            recordExceptionOutcome(item.getId(), "Max retries exceeded after stale PROCESSING reclaim");
+            return;
+        }
         try {
             // External I/O executed OUTSIDE database transaction
             PostmarkClient.PostmarkSendResult result = postmarkClient.sendEmail(
@@ -92,14 +96,14 @@ public class OutboxDispatcherService {
             );
 
             // Record outcome in an isolated transaction
-            recordDeliveryOutcome(item.getId(), result, now);
+            recordDeliveryOutcome(item.getId(), result);
         } catch (Exception ex) {
             log.error("[Outbox Dispatcher] Unexpected error dispatching outbox #{}: {}", item.getId(), ex.getMessage(), ex);
-            recordExceptionOutcome(item.getId(), ex.getMessage(), now);
+            recordExceptionOutcome(item.getId(), ex.getMessage());
         }
     }
 
-    public void recordDeliveryOutcome(Long outboxId, PostmarkClient.PostmarkSendResult result, LocalDateTime now) {
+    public void recordDeliveryOutcome(Long outboxId, PostmarkClient.PostmarkSendResult result) {
         transactionTemplate.executeWithoutResult(status -> {
             EmailOutbox item = outboxRepository.findById(outboxId).orElse(null);
             if (item == null) return;
@@ -115,14 +119,15 @@ public class OutboxDispatcherService {
                 item.setRetryCount(retries);
                 item.setErrorMessage(result.getErrorMessage());
 
-                if (retries >= 5) {
+                if (result.isPermanentFailure() || retries >= 5) {
                     item.setStatus("FAILED");
-                    log.warn("[Outbox Dispatcher] Email ID #{} reached max retries (5). Marked FAILED. Error: {}", item.getId(), result.getErrorMessage());
+                    log.warn("[Outbox Dispatcher] Email ID #{} marked FAILED (permanent={}, retries={}). Error: {}",
+                            item.getId(), result.isPermanentFailure(), retries, result.getErrorMessage());
                 } else {
                     // Return to PENDING with exponential backoff: 20s, 80s, 320s, 1280s
                     item.setStatus("PENDING");
                     long backoffSeconds = (long) Math.pow(4, retries) * 10;
-                    item.setNextRetryAt(now.plusSeconds(backoffSeconds));
+                    item.setNextRetryAt(LocalDateTime.now().plusSeconds(backoffSeconds));
                     log.info("[Outbox Dispatcher] Email ID #{} scheduled for retry #{} at {}", item.getId(), retries, item.getNextRetryAt());
                 }
                 outboxRepository.save(item);
@@ -130,7 +135,7 @@ public class OutboxDispatcherService {
         });
     }
 
-    public void recordExceptionOutcome(Long outboxId, String errorMsg, LocalDateTime now) {
+    public void recordExceptionOutcome(Long outboxId, String errorMsg) {
         transactionTemplate.executeWithoutResult(status -> {
             EmailOutbox item = outboxRepository.findById(outboxId).orElse(null);
             if (item == null) return;
@@ -143,7 +148,7 @@ public class OutboxDispatcherService {
             } else {
                 item.setStatus("PENDING");
                 long backoffSeconds = (long) Math.pow(4, retries) * 10;
-                item.setNextRetryAt(now.plusSeconds(backoffSeconds));
+                item.setNextRetryAt(LocalDateTime.now().plusSeconds(backoffSeconds));
             }
             outboxRepository.save(item);
         });

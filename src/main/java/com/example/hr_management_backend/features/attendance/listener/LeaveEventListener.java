@@ -26,6 +26,7 @@ public class LeaveEventListener {
                     event.getEmployeeId(),
                     event.getStartDate(),
                     event.getEndDate(),
+                    event.getTotalDays(),
                     event.getLeaveType()
             );
         } catch (Exception e) {

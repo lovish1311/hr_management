@@ -29,7 +29,12 @@ public class JwtUtils {
 
     public void revokeUserTokens(String email) {
         if (email != null && !email.isBlank()) {
-            userRevocationTimeMap.put(email.trim().toLowerCase(), System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            if (userRevocationTimeMap.size() > 500) {
+                long expiryCutoff = now - Math.max(jwtExpirationMs, 86_400_000L);
+                userRevocationTimeMap.entrySet().removeIf(e -> e.getValue() < expiryCutoff);
+            }
+            userRevocationTimeMap.put(email.trim().toLowerCase(), now);
         }
     }
 

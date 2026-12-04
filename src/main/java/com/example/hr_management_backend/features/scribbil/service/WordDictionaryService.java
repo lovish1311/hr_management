@@ -111,14 +111,15 @@ public class WordDictionaryService {
 
     public List<String> generateWordsForGame(String category, int count) {
         int targetCount = Math.max(count, 45);
-        List<String> aiWords = fetchWordsFromGemini(category, targetCount);
-        if (aiWords != null && aiWords.size() >= 15) {
-            log.info("Successfully generated {} Draw & Guess words via Gemini AI for category '{}'", aiWords.size(), category);
-            return aiWords;
+        if (geminiApiKey != null && !geminiApiKey.isBlank()) {
+            List<String> aiWords = fetchWordsFromGemini(category, targetCount);
+            if (aiWords != null && aiWords.size() >= 15) {
+                log.info("Successfully generated {} Draw & Guess words via Gemini AI for category '{}'", aiWords.size(), category);
+                return aiWords;
+            }
+            log.warn("Gemini word generation returned insufficient words ({}), falling back to built-in dictionary",
+                    aiWords != null ? aiWords.size() : 0);
         }
-
-        log.warn("Gemini word generation returned insufficient words ({}), falling back to built-in dictionary",
-                aiWords != null ? aiWords.size() : 0);
         return getFallbackWords(category, targetCount);
     }
 

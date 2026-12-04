@@ -18,6 +18,7 @@ public class BannerCommentWebSocketHandler extends TextWebSocketHandler {
 
     private final BannerCommentWebSocketSessionManager sessionManager;
     private final ObjectMapper objectMapper;
+    private final com.example.hr_management_backend.core.security.JwtUtils jwtUtils;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -29,6 +30,26 @@ public class BannerCommentWebSocketHandler extends TextWebSocketHandler {
         }
 
         Map<String, String> params = parseQueryParams(uri.getQuery());
+        String token = params.get("token");
+        if (token == null || token.isBlank()) {
+            log.warn("[BannerCommentWebSocket] Rejected unauthenticated connection: missing JWT token");
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
+        try {
+            io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
+            if (jwtUtils.isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
+                log.warn("[BannerCommentWebSocket] Rejected connection: JWT token has been revoked");
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+        } catch (Exception e) {
+            log.warn("[BannerCommentWebSocket] Rejected unauthorized connection: invalid JWT token: {}", e.getMessage());
+            session.close(CloseStatus.POLICY_VIOLATION);
+            return;
+        }
+
         String bannerIdStr = params.get("bannerId");
 
         if (bannerIdStr == null || bannerIdStr.isBlank()) {
@@ -39,14 +60,15 @@ public class BannerCommentWebSocketHandler extends TextWebSocketHandler {
 
         try {
             Long bannerId = Long.parseLong(bannerIdStr.trim());
-            sessionManager.registerSession(bannerId, session);
+            WebSocketSession safeSession = new org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator(session, 10_000, 512 * 1024);
+            sessionManager.registerSession(bannerId, safeSession);
 
             Map<String, Object> ack = Map.of(
                     "type", "CONNECTED",
                     "bannerId", bannerId,
-                    "sessionId", session.getId()
+                    "sessionId", safeSession.getId()
             );
-            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
+            safeSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
         } catch (NumberFormatException e) {
             log.warn("[BannerCommentWebSocket] Invalid bannerId '{}'", bannerIdStr);
             session.close(CloseStatus.BAD_DATA);

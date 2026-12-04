@@ -44,6 +44,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto createGame(Long employeeId, CreateTambolaGameDto dto) {
         Employee employee = getEmployeeOrThrow(employeeId);
+        assertEmployeeActive(employee);
         assertCanHost(employee);
 
         if (!companyGameService.isGameAvailableForRole("TAMBOLA", employee.getRole())) {
@@ -78,7 +79,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaTicketDto joinGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found with room code: " + roomCode));
 
         if ("COMPLETED".equalsIgnoreCase(game.getStatus()) || "CANCELLED".equalsIgnoreCase(game.getStatus())) {
@@ -86,6 +87,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
         }
 
         Employee employee = getEmployeeOrThrow(employeeId);
+        assertEmployeeActive(employee);
 
         if (!companyGameService.isGameAvailableForRole("TAMBOLA", employee.getRole())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access restricted: Tambola is currently disabled by Admin");
@@ -127,7 +129,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 "employeeName", employee.getFirstName() + " " + employee.getLastName(),
                 "totalPlayers", totalPlayers
         );
-        sessionManager.broadcast(normalizedCode, joinBroadcast);
+        broadcastAfterCommit(normalizedCode, joinBroadcast);
 
         return mapToTicketDto(ticket);
     }
@@ -226,7 +228,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto startGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
@@ -243,7 +245,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 "roomCode", normalizedCode,
                 "status", "RUNNING"
         );
-        sessionManager.broadcast(normalizedCode, broadcast);
+        broadcastAfterCommit(normalizedCode, broadcast);
 
         return mapToGameDto(game, employeeId);
     }
@@ -300,7 +302,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 "totalNumbersDrawn", nextOrder,
                 "timestamp", draw.getDrawnAt() != null ? draw.getDrawnAt().toString() : LocalDateTime.now().toString()
         );
-        sessionManager.broadcast(normalizedCode, payload);
+        broadcastAfterCommit(normalizedCode, payload);
 
         return TambolaDrawResponseDto.builder()
                 .drawOrder(nextOrder)
@@ -396,7 +398,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 "gameStatus", game.getStatus(),
                 "gameCompleted", "COMPLETED".equalsIgnoreCase(game.getStatus())
         );
-        sessionManager.broadcast(normalizedCode, broadcast);
+        broadcastAfterCommit(normalizedCode, broadcast);
 
         return TambolaClaimResultDto.builder()
                 .success(true)
@@ -414,14 +416,17 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto pauseGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
+        if (!"RUNNING".equalsIgnoreCase(game.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a running game can be paused.");
+        }
         game.setStatus("PAUSED");
         game = gameRepository.save(game);
 
-        sessionManager.broadcast(normalizedCode, Map.of("type", "GAME_PAUSED", "status", "PAUSED"));
+        broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_PAUSED", "status", "PAUSED"));
         return mapToGameDto(game, employeeId);
     }
 
@@ -429,14 +434,17 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto resumeGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
+        if (!"PAUSED".equalsIgnoreCase(game.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a paused game can be resumed.");
+        }
         game.setStatus("RUNNING");
         game = gameRepository.save(game);
 
-        sessionManager.broadcast(normalizedCode, Map.of("type", "GAME_RESUMED", "status", "RUNNING"));
+        broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_RESUMED", "status", "RUNNING"));
         return mapToGameDto(game, employeeId);
     }
 
@@ -444,14 +452,14 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto endGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
         game.setStatus("COMPLETED");
         game = gameRepository.save(game);
 
-        sessionManager.broadcast(normalizedCode, Map.of("type", "GAME_ENDED", "status", "COMPLETED"));
+        broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_ENDED", "status", "COMPLETED"));
         return mapToGameDto(game, employeeId);
     }
 
@@ -459,7 +467,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
     @Transactional
     public TambolaGameResponseDto restartGame(Long employeeId, String roomCode) {
         String normalizedCode = roomCode.trim().toUpperCase();
-        TambolaGame game = gameRepository.findByRoomCode(normalizedCode)
+        TambolaGame game = gameRepository.findByRoomCodeWithLock(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
@@ -497,7 +505,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 "gameStatus", "RUNNING",
                 "message", "Game restarted! New tickets generated."
         );
-        sessionManager.broadcast(normalizedCode, restartBroadcast);
+        broadcastAfterCommit(normalizedCode, restartBroadcast);
 
         return mapToGameDto(game, employeeId);
     }
@@ -541,7 +549,34 @@ public class TambolaGameServiceImpl implements TambolaGameService {
             return;
         }
         Employee employee = getEmployeeOrThrow(employeeId);
-        assertCanHost(employee);
+        String sysRole = employee.getSystemRole() != null ? employee.getSystemRole().toUpperCase() : "";
+        String role = employee.getRole() != null ? employee.getRole().toUpperCase() : "";
+        boolean isAdmin = sysRole.contains("ADMIN") || role.equals("ADMIN") || role.equals("SUPER_ADMIN");
+        if (!isAdmin) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the room host or an Admin can manage this Tambola game.");
+        }
+    }
+
+    private void assertEmployeeActive(Employee employee) {
+        String status = employee.getStatus() != null ? employee.getStatus().trim().toUpperCase() : "";
+        if (!"ACTIVE".equals(status) && !"PROBATION".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only active employees can participate in games.");
+        }
+    }
+
+    private void broadcastAfterCommit(String roomCode, Object payload) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sessionManager.broadcast(roomCode, payload);
+                        }
+                    }
+            );
+        } else {
+            sessionManager.broadcast(roomCode, payload);
+        }
     }
 
     private List<Integer> parseNumberList(String str) {

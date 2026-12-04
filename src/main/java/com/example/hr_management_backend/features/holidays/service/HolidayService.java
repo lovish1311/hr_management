@@ -61,15 +61,20 @@ public class HolidayService {
             throw new IllegalArgumentException("Holiday List name is required");
         }
 
+        String group = (list.getApplicableGroup() == null || list.getApplicableGroup().isBlank()) ? "ALL" : list.getApplicableGroup().trim();
+        list.setApplicableGroup(group);
+
         if (holidayListRepository.existsByYearAndName(list.getYear(), list.getName().trim())) {
             throw new IllegalArgumentException("A Holiday List with the name '" + list.getName() + "' already exists for year " + list.getYear());
+        }
+        if (holidayListRepository.existsByYearAndApplicableGroup(list.getYear(), group)) {
+            throw new IllegalArgumentException("A Holiday List for group '" + group + "' already exists for year " + list.getYear());
         }
 
         list.setName(list.getName().trim());
         list.setCreatedBy(adminUserId);
         if (list.getActive() == null) list.setActive(true);
         if (list.getPublished() == null) list.setPublished(false);
-        if (list.getApplicableGroup() == null || list.getApplicableGroup().isBlank()) list.setApplicableGroup("ALL");
 
         log.info("Creating new Holiday List '{}' for year {} by admin {}", list.getName(), list.getYear(), adminUserId);
         return holidayListRepository.save(list);
@@ -220,7 +225,7 @@ public class HolidayService {
     // EMPLOYEE: Holiday Calendar & RH Status
     // ==========================================
 
-    @Transactional(readOnly = true)
+    @Transactional
     public EmployeeHolidayCalendarDto getEmployeeHolidayCalendar(Integer year, Long employeeId) {
         List<Holiday> publishedHolidays = holidayRepository.findPublishedHolidaysByYear(year);
 
@@ -231,7 +236,9 @@ public class HolidayService {
             LocalDate endOfYear = LocalDate.of(year, 12, 31);
             List<LeaveRequest> empLeaves = leaveRequestRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId);
             for (LeaveRequest lr : empLeaves) {
-                if (lr.getLeaveType() != null && lr.getLeaveType().toUpperCase().contains("RESTRICTED")) {
+                if (lr.getLeaveType() != null && lr.getLeaveType().toUpperCase().contains("RESTRICTED")
+                        && !"CANCELLED".equalsIgnoreCase(lr.getStatus())
+                        && !"WITHDRAWN".equalsIgnoreCase(lr.getStatus())) {
                     if (!lr.getStartDate().isBefore(startOfYear) && !lr.getStartDate().isAfter(endOfYear)) {
                         rhRequestsByDate.putIfAbsent(lr.getStartDate(), lr);
                     }

@@ -35,9 +35,13 @@ public class DeviceTokenController {
 
     @DeleteMapping("/unregister")
     public ResponseEntity<?> unregisterToken(
+            @AuthenticationPrincipal UserPrincipal userPrincipal,
             @RequestParam("token") String token
     ) {
-        pushNotificationService.unregisterDeviceToken(token);
+        if (userPrincipal == null || userPrincipal.getEmployeeId() == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Authenticated employee session required"));
+        }
+        pushNotificationService.unregisterDeviceToken(userPrincipal.getEmployeeId(), token);
         return ResponseEntity.ok(Map.of("status", "SUCCESS", "message", "Device token removed"));
     }
 }

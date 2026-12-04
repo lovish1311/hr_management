@@ -38,9 +38,9 @@ public class BannerCommentServiceImpl implements BannerCommentService {
     @Override
     @Transactional(readOnly = true)
     public BannerCommentThreadDto getThread(Long bannerId, Long currentEmployeeId, String sortBy) {
-        if (!bannerRepository.existsById(bannerId)) {
-            throw new ResourceNotFoundException("Banner not found with id: " + bannerId);
-        }
+        Banner banner = bannerRepository.findById(bannerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Banner not found with id: " + bannerId));
+        validateBannerAccessible(banner, currentEmployeeId);
 
         // 1. Single indexed query to load all comments and replies for this banner
         List<BannerComment> allComments = bannerCommentRepository.findByBannerIdOrderByCreatedAtAsc(bannerId);
@@ -201,6 +201,8 @@ public class BannerCommentServiceImpl implements BannerCommentService {
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
 
+        validateBannerAccessible(banner, employee);
+
         if (request.getParentCommentId() != null) {
             BannerComment parent = bannerCommentRepository.findById(request.getParentCommentId())
                     .orElseThrow(() -> new ResourceNotFoundException("Parent comment not found with id: " + request.getParentCommentId()));
@@ -213,6 +215,11 @@ public class BannerCommentServiceImpl implements BannerCommentService {
             }
         }
 
+        String cleanContent = sanitizeText(request.getContent());
+        if (cleanContent == null || cleanContent.isBlank()) {
+            throw new IllegalArgumentException("Comment content cannot be empty or contain only HTML tags.");
+        }
+
         BannerComment comment = BannerComment.builder()
                 .bannerId(bannerId)
                 .parentCommentId(request.getParentCommentId())
@@ -221,7 +228,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
                 .authorEmail(employee.getEmail())
                 .authorDepartment(employee.getDepartment())
                 .authorProfilePicture(employee.getProfilePictureUrl())
-                .content(request.getContent().trim())
+                .content(cleanContent)
                 .isPinned(false)
                 .isDeleted(false)
                 .build();
@@ -247,8 +254,8 @@ public class BannerCommentServiceImpl implements BannerCommentService {
                 .replies(new ArrayList<>())
                 .build();
 
-        // Broadcast live real-time event to all connected WebSocket clients
-        webSocketSessionManager.broadcastCommentEvent(bannerId, Map.of(
+        // Broadcast live real-time event to all connected WebSocket clients after commit
+        broadcastAfterCommit(bannerId, Map.of(
                 "type", "COMMENT_ADDED",
                 "bannerId", bannerId,
                 "comment", dto
@@ -263,6 +270,10 @@ public class BannerCommentServiceImpl implements BannerCommentService {
         BannerComment comment = bannerCommentRepository.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found with id: " + commentId));
 
+        Banner banner = bannerRepository.findById(comment.getBannerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Banner not found with id: " + comment.getBannerId()));
+        validateBannerAccessible(banner, employeeId);
+
         if (Boolean.TRUE.equals(comment.getIsDeleted())) {
             throw new IllegalArgumentException("Cannot react to a deleted comment.");
         }
@@ -274,11 +285,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
 
         if ("ADD".equals(resolvedAction)) {
             if (existing.isEmpty()) {
-                bannerCommentReactionRepository.save(BannerCommentReaction.builder()
-                        .commentId(commentId)
-                        .employeeId(employeeId)
-                        .reactionType(reactionType)
-                        .build());
+                bannerCommentReactionRepository.insertIgnore(commentId, employeeId, reactionType.name());
             }
         } else if ("REMOVE".equals(resolvedAction)) {
             existing.ifPresent(bannerCommentReactionRepository::delete);
@@ -286,11 +293,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
             if (existing.isPresent()) {
                 bannerCommentReactionRepository.delete(existing.get());
             } else {
-                bannerCommentReactionRepository.save(BannerCommentReaction.builder()
-                        .commentId(commentId)
-                        .employeeId(employeeId)
-                        .reactionType(reactionType)
-                        .build());
+                bannerCommentReactionRepository.insertIgnore(commentId, employeeId, reactionType.name());
             }
         }
 
@@ -318,7 +321,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
                 .build();
 
         // Broadcast live real-time event to all connected WebSocket clients
-        webSocketSessionManager.broadcastCommentEvent(comment.getBannerId(), Map.of(
+        broadcastAfterCommit(comment.getBannerId(), Map.of(
                 "type", "COMMENT_REACTED",
                 "bannerId", comment.getBannerId(),
                 "commentId", commentId,
@@ -335,6 +338,10 @@ public class BannerCommentServiceImpl implements BannerCommentService {
         BannerComment comment = bannerCommentRepository.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found with id: " + commentId));
 
+        Banner banner = bannerRepository.findById(comment.getBannerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Banner not found with id: " + comment.getBannerId()));
+        validateBannerAccessible(banner, employeeId);
+
         if (Boolean.TRUE.equals(comment.getIsDeleted())) {
             throw new IllegalArgumentException("Cannot pin a deleted comment.");
         }
@@ -349,7 +356,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
                 commentId, newPinStatus, actorEmail);
 
         // Broadcast live real-time event
-        webSocketSessionManager.broadcastCommentEvent(comment.getBannerId(), Map.of(
+        broadcastAfterCommit(comment.getBannerId(), Map.of(
                 "type", "COMMENT_PINNED",
                 "bannerId", comment.getBannerId(),
                 "commentId", commentId,
@@ -399,12 +406,61 @@ public class BannerCommentServiceImpl implements BannerCommentService {
             log.info("[BannerCommentService] Comment id={} permanently deleted. Actor={}", commentId, actorEmail);
         }
 
-        // Broadcast live real-time deletion event
-        webSocketSessionManager.broadcastCommentEvent(comment.getBannerId(), Map.of(
+        // Broadcast live real-time deletion event after commit
+        broadcastAfterCommit(comment.getBannerId(), Map.of(
                 "type", "COMMENT_DELETED",
                 "bannerId", comment.getBannerId(),
                 "commentId", commentId,
                 "hasChildReplies", hasChildReplies
         ));
+    }
+
+    private void validateBannerAccessible(Banner banner, Long employeeId) {
+        if (employeeId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication required to access banner.");
+        }
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
+        validateBannerAccessible(banner, employee);
+    }
+
+    private void validateBannerAccessible(Banner banner, Employee employee) {
+        String role = employee.getSystemRole() != null ? employee.getSystemRole() : employee.getRole();
+        if (role != null && ("SUPER_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role) || "HR".equalsIgnoreCase(role))) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        boolean deptMatch = banner.getTargetDepartment() == null
+                || banner.getTargetDepartment().isBlank()
+                || "ALL".equalsIgnoreCase(banner.getTargetDepartment().trim())
+                || (employee.getDepartment() != null && banner.getTargetDepartment().trim().equalsIgnoreCase(employee.getDepartment().trim()));
+        if (!Boolean.TRUE.equals(banner.getIsActive())
+                || (banner.getStartDate() != null && now.isBefore(banner.getStartDate()))
+                || (banner.getExpiryDate() != null && now.isAfter(banner.getExpiryDate()))
+                || !deptMatch) {
+            throw new org.springframework.security.access.AccessDeniedException("You do not have access to this banner.");
+        }
+    }
+
+    private void broadcastAfterCommit(Long bannerId, Map<String, Object> payload) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            webSocketSessionManager.broadcastCommentEvent(bannerId, payload);
+                        }
+                    }
+            );
+        } else {
+            webSocketSessionManager.broadcastCommentEvent(bannerId, payload);
+        }
+    }
+
+    private String sanitizeText(String input) {
+        if (input == null) {
+            return null;
+        }
+        return input.replaceAll("<[^>]*>", "").trim();
     }
 }

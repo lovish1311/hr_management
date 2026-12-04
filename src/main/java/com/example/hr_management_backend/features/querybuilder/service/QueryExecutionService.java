@@ -101,7 +101,7 @@ public class QueryExecutionService {
                 .pageSize(50000)
                 .build();
 
-        QueryCompiler.CompiledQuery compiled = queryCompiler.compile(exportReq);
+        QueryCompiler.CompiledQuery compiled = queryCompiler.compile(exportReq, 50_000);
 
         if ("CSV".equalsIgnoreCase(format)) {
             streamCsv(compiled, os);
@@ -252,6 +252,7 @@ public class QueryExecutionService {
                 writer.write("\r\n");
             } catch (Exception e) {
                 log.error("Error writing CSV row: {}", e.getMessage());
+                throw new RuntimeException("Failed to write CSV export row", e);
             }
         });
 
@@ -260,10 +261,14 @@ public class QueryExecutionService {
 
     private String escapeCsv(String value) {
         if (value == null) return "\"\"";
-        if (value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r")) {
-            return "\"" + value.replace("\"", "\"\"") + "\"";
+        String safe = value;
+        if (!safe.isEmpty()) {
+            char first = safe.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+                safe = "'" + safe;
+            }
         }
-        return "\"" + value + "\"";
+        return "\"" + safe.replace("\"", "\"\"") + "\"";
     }
 
     private Map<String, Object> mapResultSetRow(ResultSet rs, QueryCompiler.CompiledQuery compiled) throws SQLException {
@@ -296,13 +301,13 @@ public class QueryExecutionService {
         for (Map<String, Object> r : rows) {
             Object netVal = r.get("payroll.netTakeHome");
             if (netVal instanceof Number) {
-                sumNet = sumNet.add(BigDecimal.valueOf(((Number) netVal).doubleValue()));
+                sumNet = sumNet.add(netVal instanceof BigDecimal ? (BigDecimal) netVal : BigDecimal.valueOf(((Number) netVal).doubleValue()));
                 hasNet = true;
             }
 
             Object grossVal = r.get("payroll.totalGrossEarnings");
             if (grossVal instanceof Number) {
-                sumGross = sumGross.add(BigDecimal.valueOf(((Number) grossVal).doubleValue()));
+                sumGross = sumGross.add(grossVal instanceof BigDecimal ? (BigDecimal) grossVal : BigDecimal.valueOf(((Number) grossVal).doubleValue()));
                 hasGross = true;
             }
 
@@ -310,6 +315,12 @@ public class QueryExecutionService {
             if (leaveVal instanceof Number) {
                 if (totalLeaves == null) totalLeaves = 0.0;
                 totalLeaves += ((Number) leaveVal).doubleValue();
+            }
+
+            Object lopVal = r.get("payroll.lopDays");
+            if (lopVal instanceof Number) {
+                if (totalLop == null) totalLop = 0.0;
+                totalLop += ((Number) lopVal).doubleValue();
             }
         }
 

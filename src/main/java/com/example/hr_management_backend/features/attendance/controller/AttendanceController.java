@@ -55,7 +55,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/employee/{employeeId}")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or @attendanceSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@attendanceSecurity.canViewEmployee(authentication, #employeeId)")
     public ResponseEntity<List<Attendance>> getAttendanceHistory(@PathVariable Long employeeId) {
         return ResponseEntity.ok(attendanceService.getAttendanceHistory(employeeId));
     }
@@ -68,7 +68,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/calendar-summary")
-    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or @attendanceSecurity.isSelf(authentication, #employeeId)")
+    @PreAuthorize("@attendanceSecurity.canViewEmployee(authentication, #employeeId)")
     public ResponseEntity<List<AttendanceCalendarDayDto>> getMonthlyCalendarSummary(
             @RequestParam Long employeeId,
             @RequestParam(required = false) Integer year,
