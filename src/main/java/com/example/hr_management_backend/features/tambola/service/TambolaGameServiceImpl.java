@@ -11,12 +11,14 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -39,6 +41,18 @@ public class TambolaGameServiceImpl implements TambolaGameService {
 
     private final SecureRandom random = new SecureRandom();
     private static final String ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    @Value("${tambola.room.waiting-idle-ttl-minutes:120}")
+    private long waitingIdleTtlMinutes;
+
+    @Value("${tambola.room.waiting-max-ttl-minutes:480}")
+    private long waitingMaxTtlMinutes;
+
+    @Value("${tambola.room.active-idle-ttl-minutes:180}")
+    private long activeIdleTtlMinutes;
+
+    @Value("${tambola.room.active-max-ttl-minutes:720}")
+    private long activeMaxTtlMinutes;
 
     @Override
     @Transactional
@@ -122,6 +136,9 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 });
 
         // Broadcast player joined
+        game.setLastActivityAt(LocalDateTime.now());
+        gameRepository.save(game);
+
         long totalPlayers = playerRepository.countByGameId(game.getId());
         Map<String, Object> joinBroadcast = Map.of(
                 "type", "PLAYER_JOINED",
@@ -237,6 +254,11 @@ public class TambolaGameServiceImpl implements TambolaGameService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Game cannot be started from current status: " + game.getStatus());
         }
 
+        LocalDateTime now = LocalDateTime.now();
+        if (game.getStartedAt() == null) {
+            game.setStartedAt(now);
+        }
+        game.setLastActivityAt(now);
         game.setStatus("RUNNING");
         game = gameRepository.save(game);
 
@@ -265,7 +287,10 @@ public class TambolaGameServiceImpl implements TambolaGameService {
 
         List<TambolaDraw> existingDraws = drawRepository.findByGameIdOrderByDrawOrderAsc(game.getId());
         if (existingDraws.size() >= 90) {
+            LocalDateTime now = LocalDateTime.now();
             game.setStatus("COMPLETED");
+            game.setCompletedAt(now);
+            game.setLastActivityAt(now);
             gameRepository.save(game);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "All 90 numbers have already been drawn.");
         }
@@ -288,10 +313,13 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 .build();
         draw = drawRepository.save(draw);
 
+        LocalDateTime now = LocalDateTime.now();
+        game.setLastActivityAt(now);
         game.setLastDrawnNumber(nextNumber);
         game.setTotalNumbersDrawn(nextOrder);
         if (nextOrder >= 90) {
             game.setStatus("COMPLETED");
+            game.setCompletedAt(now);
         }
         gameRepository.save(game);
 
@@ -381,8 +409,11 @@ public class TambolaGameServiceImpl implements TambolaGameService {
         winner = winnerRepository.save(winner);
 
         // If FULL_HOUSE, complete game; otherwise pause game until host resumes it
+        LocalDateTime now = LocalDateTime.now();
+        game.setLastActivityAt(now);
         if ("FULL_HOUSE".equals(normalizedPrize)) {
             game.setStatus("COMPLETED");
+            game.setCompletedAt(now);
         } else {
             game.setStatus("PAUSED");
         }
@@ -424,6 +455,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a running game can be paused.");
         }
         game.setStatus("PAUSED");
+        game.setLastActivityAt(LocalDateTime.now());
         game = gameRepository.save(game);
 
         broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_PAUSED", "status", "PAUSED"));
@@ -442,6 +474,7 @@ public class TambolaGameServiceImpl implements TambolaGameService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only a paused game can be resumed.");
         }
         game.setStatus("RUNNING");
+        game.setLastActivityAt(LocalDateTime.now());
         game = gameRepository.save(game);
 
         broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_RESUMED", "status", "RUNNING"));
@@ -456,7 +489,10 @@ public class TambolaGameServiceImpl implements TambolaGameService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Game not found"));
 
         assertIsHostOrAdmin(employeeId, game);
+        LocalDateTime now = LocalDateTime.now();
         game.setStatus("COMPLETED");
+        game.setCompletedAt(now);
+        game.setLastActivityAt(now);
         game = gameRepository.save(game);
 
         broadcastAfterCommit(normalizedCode, Map.of("type", "GAME_ENDED", "status", "COMPLETED"));
@@ -491,7 +527,11 @@ public class TambolaGameServiceImpl implements TambolaGameService {
         }
 
         // Reset game status
+        LocalDateTime now = LocalDateTime.now();
         game.setStatus("RUNNING");
+        game.setStartedAt(now);
+        game.setCompletedAt(null);
+        game.setLastActivityAt(now);
         game.setTotalNumbersDrawn(0);
         game.setLastDrawnNumber(null);
         game = gameRepository.save(game);
@@ -508,6 +548,57 @@ public class TambolaGameServiceImpl implements TambolaGameService {
         broadcastAfterCommit(normalizedCode, restartBroadcast);
 
         return mapToGameDto(game, employeeId);
+    }
+
+    @Override
+    @Transactional
+    public boolean expireStaleGameIfEligible(Long gameId) {
+        TambolaGame game = gameRepository.findByIdWithLock(gameId).orElse(null);
+        if (game == null) {
+            return false;
+        }
+
+        String status = game.getStatus() != null ? game.getStatus().toUpperCase() : "";
+        if (!"WAITING".equals(status) && !"RUNNING".equals(status) && !"PAUSED".equals(status)) {
+            return false;
+        }
+
+        LocalDateTime lastActivity = game.getEffectiveLastActivityAt();
+        if (lastActivity == null) {
+            return false;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        long idleMinutes = Duration.between(lastActivity, now).toMinutes();
+        int activeSessions = sessionManager.getActiveSessionCount(game.getRoomCode());
+
+        boolean shouldExpire;
+        if ("WAITING".equals(status)) {
+            shouldExpire = (activeSessions == 0 && idleMinutes >= waitingIdleTtlMinutes)
+                    || idleMinutes >= waitingMaxTtlMinutes;
+        } else {
+            shouldExpire = (activeSessions == 0 && idleMinutes >= activeIdleTtlMinutes)
+                    || idleMinutes >= activeMaxTtlMinutes;
+        }
+
+        if (!shouldExpire) {
+            return false;
+        }
+
+        String targetStatus = game.getTotalNumbersDrawn() > 0 ? "COMPLETED" : "CANCELLED";
+        game.setStatus(targetStatus);
+        game.setCompletedAt(now);
+        gameRepository.save(game);
+
+        log.info("Auto-expired stale Tambola room {} (id={}, previousStatus={}, idleMinutes={}, activeWsSessions={}) -> {}",
+                game.getRoomCode(), game.getId(), status, idleMinutes, activeSessions, targetStatus);
+
+        broadcastAfterCommit(game.getRoomCode(), Map.of(
+                "type", "GAME_ENDED",
+                "status", targetStatus,
+                "reason", "Room expired due to inactivity"
+        ));
+        return true;
     }
 
     private String generateUniqueRoomCode() {

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,4 +30,7 @@ public interface TambolaGameRepository extends JpaRepository<TambolaGame, Long> 
     List<TambolaGame> findAllByOrderByCreatedAtDesc();
 
     List<TambolaGame> findByStatusInOrderByCreatedAtDesc(List<String> statuses);
+
+    @Query("SELECT g FROM TambolaGame g WHERE g.status IN :statuses AND COALESCE(g.lastActivityAt, g.startedAt, g.createdAt) < :cutoff")
+    List<TambolaGame> findStaleGames(@Param("statuses") List<String> statuses, @Param("cutoff") LocalDateTime cutoff);
 }

@@ -8,6 +8,7 @@ import com.example.hr_management_backend.features.tambola.model.TambolaGame;
 import com.example.hr_management_backend.features.tambola.repository.TambolaDrawRepository;
 import com.example.hr_management_backend.features.tambola.repository.TambolaGameRepository;
 import com.example.hr_management_backend.features.tambola.service.TambolaGameService;
+import com.example.hr_management_backend.features.tambola.service.TambolaRoomCleanupScheduler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,6 +39,9 @@ public class TambolaGameFlowTest {
 
     @Autowired
     private EmployeeRepository employeeRepository;
+
+    @Autowired
+    private TambolaRoomCleanupScheduler cleanupScheduler;
 
     private Employee host;
     private Employee player;
@@ -154,5 +159,51 @@ public class TambolaGameFlowTest {
         );
         assertEquals(HttpStatus.CONFLICT, conflictEx.getStatusCode());
         assertTrue(conflictEx.getReason().contains("already been claimed"));
+    }
+
+    @Test
+    @DisplayName("Stale WAITING and RUNNING/PAUSED rooms are auto-expired while active rooms stay live")
+    void testStaleRoomCleanup() {
+        // 1. Stale WAITING room (idle 3 hours, 0 WS sessions) -> should become CANCELLED
+        TambolaGameResponseDto staleWaitingDto = gameService.createGame(host.getId(), new CreateTambolaGameDto());
+        TambolaGame staleWaiting = gameRepository.findByRoomCode(staleWaitingDto.getRoomCode()).orElseThrow();
+        staleWaiting.setCreatedAt(LocalDateTime.now().minusHours(3));
+        staleWaiting.setLastActivityAt(null); // Also verify legacy null lastActivityAt fallback
+        gameRepository.saveAndFlush(staleWaiting);
+
+        // 2. Stale PAUSED room with drawn numbers (idle 4 hours, 0 WS sessions) -> should become COMPLETED
+        TambolaGameResponseDto stalePausedDto = gameService.createGame(host.getId(), new CreateTambolaGameDto());
+        gameService.startGame(host.getId(), stalePausedDto.getRoomCode());
+        gameService.drawNextNumber(host.getId(), stalePausedDto.getRoomCode());
+        gameService.pauseGame(host.getId(), stalePausedDto.getRoomCode());
+        TambolaGame stalePaused = gameRepository.findByRoomCode(stalePausedDto.getRoomCode()).orElseThrow();
+        stalePaused.setLastActivityAt(LocalDateTime.now().minusHours(4));
+        gameRepository.saveAndFlush(stalePaused);
+
+        // 3. Recent active RUNNING room (idle 10 minutes) -> must NOT be expired
+        TambolaGameResponseDto activeDto = gameService.createGame(host.getId(), new CreateTambolaGameDto());
+        gameService.startGame(host.getId(), activeDto.getRoomCode());
+        TambolaGame activeGame = gameRepository.findByRoomCode(activeDto.getRoomCode()).orElseThrow();
+        activeGame.setLastActivityAt(LocalDateTime.now().minusMinutes(10));
+        gameRepository.saveAndFlush(activeGame);
+
+        cleanupScheduler.cleanupStaleRooms();
+
+        TambolaGame refreshedWaiting = gameRepository.findById(staleWaiting.getId()).orElseThrow();
+        assertEquals("CANCELLED", refreshedWaiting.getStatus());
+        assertNotNull(refreshedWaiting.getCompletedAt());
+
+        TambolaGame refreshedPaused = gameRepository.findById(stalePaused.getId()).orElseThrow();
+        assertEquals("COMPLETED", refreshedPaused.getStatus());
+        assertNotNull(refreshedPaused.getCompletedAt());
+
+        TambolaGame refreshedActive = gameRepository.findById(activeGame.getId()).orElseThrow();
+        assertEquals("RUNNING", refreshedActive.getStatus());
+        assertNull(refreshedActive.getCompletedAt());
+
+        List<TambolaGameResponseDto> activeGames = gameService.getActiveGames();
+        assertTrue(activeGames.stream().anyMatch(g -> g.getRoomCode().equals(activeDto.getRoomCode())));
+        assertFalse(activeGames.stream().anyMatch(g -> g.getRoomCode().equals(staleWaitingDto.getRoomCode())));
+        assertFalse(activeGames.stream().anyMatch(g -> g.getRoomCode().equals(stalePausedDto.getRoomCode())));
     }
 }

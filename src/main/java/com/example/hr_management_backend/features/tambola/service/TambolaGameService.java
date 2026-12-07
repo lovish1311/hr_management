@@ -29,4 +29,6 @@ public interface TambolaGameService {
     TambolaGameResponseDto endGame(Long employeeId, String roomCode);
 
     TambolaGameResponseDto restartGame(Long employeeId, String roomCode);
+
+    boolean expireStaleGameIfEligible(Long gameId);
 }

@@ -8,7 +8,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "tambola_games", indexes = {
     @Index(name = "idx_tambola_room_code", columnList = "room_code", unique = true),
-    @Index(name = "idx_tambola_game_status", columnList = "status")
+    @Index(name = "idx_tambola_game_status", columnList = "status"),
+    @Index(name = "idx_tambola_status_activity", columnList = "status, last_activity_at")
 })
 @Data
 @NoArgsConstructor
@@ -55,13 +56,29 @@ public class TambolaGame {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    @Column(name = "last_activity_at")
+    private LocalDateTime lastActivityAt;
+
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {
             createdAt = LocalDateTime.now();
         }
+        if (lastActivityAt == null) {
+            lastActivityAt = createdAt;
+        }
         if (status == null) {
             status = "WAITING";
         }
+    }
+
+    public LocalDateTime getEffectiveLastActivityAt() {
+        if (lastActivityAt != null) {
+            return lastActivityAt;
+        }
+        if (startedAt != null) {
+            return startedAt;
+        }
+        return createdAt;
     }
 }
