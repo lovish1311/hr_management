@@ -279,4 +279,138 @@ public class AttendanceServiceTest {
                 .orElseThrow();
         assertNotEquals("PRE_JOINING", joinDayDto.getStatus(), "Joining date must not be PRE_JOINING");
     }
+
+    @Test
+    @DisplayName("Regression: Half-day Session 1 & Session 2 punches retain HALF_DAY_LEAVE; partial cancellation keeps remaining leave")
+    void testHalfDaySessionPunchesAndMultipleLeaveCancellation() {
+        LocalDate today = LocalDate.now();
+
+        // Session 1 approved half-day leave -> afternoon punch in at 15:05 and out at 19:00 must keep HALF_DAY_LEAVE (not LATE/HALF_DAY)
+        LeaveRequest morningOff = leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("CASUAL")
+                .startDate(today)
+                .endDate(today)
+                .startSession("Session 1")
+                .endSession("Session 1")
+                .totalDays(0.5)
+                .status("APPROVED")
+                .build());
+
+        Attendance checkedIn = attendanceService.checkIn(testEmployee.getId(), LocalTime.of(15, 5));
+        assertEquals("HALF_DAY_LEAVE", checkedIn.getStatus());
+
+        Attendance checkedOut = attendanceService.checkOut(testEmployee.getId(), LocalTime.of(19, 0));
+        assertEquals("HALF_DAY_LEAVE", checkedOut.getStatus());
+
+        // Session 2 approved half-day leave -> morning punch 10:05..14:00 must keep HALF_DAY_LEAVE (not LATE)
+        Employee emp2 = employeeRepository.save(Employee.builder()
+                .firstName("Half")
+                .lastName("SessionTwo")
+                .email("half.s2." + UUID.randomUUID() + "@company.com")
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .isAttendanceTracked(true)
+                .build());
+        LeaveRequest afternoonOff = leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(emp2.getId())
+                .leaveType("SICK")
+                .startDate(today)
+                .endDate(today)
+                .startSession("Session 2")
+                .endSession("Session 2")
+                .totalDays(0.5)
+                .status("APPROVED")
+                .build());
+
+        attendanceService.checkIn(emp2.getId(), LocalTime.of(10, 5));
+        Attendance out2 = attendanceService.checkOut(emp2.getId(), LocalTime.of(14, 0));
+        assertEquals("HALF_DAY_LEAVE", out2.getStatus());
+
+        // Partial cancellation when 2 leaves overlap same date keeps remaining leave on attendance
+        attendanceService.syncLeaveToAttendance(testEmployee.getId(), today, today, 0.5, "CASUAL");
+        // Cancel morningOff in DB, leave only afternoon copy on a different employee or confirm removal preserves another approved leave
+        morningOff.setStatus("CANCELLED");
+        leaveRequestRepository.save(morningOff);
+        leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("WORK_FROM_HOME")
+                .startDate(today)
+                .endDate(today)
+                .totalDays(1.0)
+                .status("APPROVED")
+                .build());
+        attendanceService.removeLeaveFromAttendance(testEmployee.getId(), today, today);
+        Attendance afterRemove = attendanceRepository.findByEmployeeIdAndDate(testEmployee.getId(), today).orElseThrow();
+        assertEquals("PRESENT (WFH)", afterRemove.getStatus());
+        assertNotNull(afternoonOff.getId());
+    }
+
+    @Test
+    @DisplayName("Regression: Multiple same-day short breaks and chained late/break permissions both waive penalties cleanly")
+    void testMultipleSameDayAndChainedTimePermissionsWaiveLateAndEarlyOut() {
+        LocalDate today = LocalDate.now();
+
+        // Scenario A: Two SHORT_BREAKs same day (morning 10:00-11:00 and evening 18:00-19:00)
+        leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("SHORT_BREAK")
+                .startDate(today)
+                .endDate(today)
+                .startTime(LocalTime.of(10, 0))
+                .endTime(LocalTime.of(11, 0))
+                .isTimeBased(true)
+                .status("APPROVED")
+                .build());
+        leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("SHORT_BREAK")
+                .startDate(today)
+                .endDate(today)
+                .startTime(LocalTime.of(18, 0))
+                .endTime(LocalTime.of(19, 0))
+                .isTimeBased(true)
+                .status("APPROVED")
+                .build());
+
+        Attendance in1 = attendanceService.checkIn(testEmployee.getId(), LocalTime.of(10, 50));
+        assertEquals("PRESENT", in1.getStatus());
+        Attendance out1 = attendanceService.checkOut(testEmployee.getId(), LocalTime.of(18, 5));
+        assertEquals("PRESENT", out1.getStatus());
+
+        // Scenario B: Chained LATE_ARRIVAL (10:00-11:00) + SHORT_BREAK (11:00-12:00) waives 11:45 AM check-in
+        Employee empChained = employeeRepository.save(Employee.builder()
+                .firstName("Chain")
+                .lastName("Perms")
+                .email("chain.perms." + UUID.randomUUID() + "@company.com")
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .isAttendanceTracked(true)
+                .build());
+        leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(empChained.getId())
+                .leaveType("LATE_ARRIVAL")
+                .startDate(today)
+                .endDate(today)
+                .startTime(LocalTime.of(10, 0))
+                .endTime(LocalTime.of(11, 0))
+                .isTimeBased(true)
+                .status("APPROVED")
+                .build());
+        leaveRequestRepository.save(LeaveRequest.builder()
+                .employeeId(empChained.getId())
+                .leaveType("SHORT_BREAK")
+                .startDate(today)
+                .endDate(today)
+                .startTime(LocalTime.of(11, 0))
+                .endTime(LocalTime.of(12, 0))
+                .isTimeBased(true)
+                .status("APPROVED")
+                .build());
+
+        Attendance in2 = attendanceService.checkIn(empChained.getId(), LocalTime.of(11, 45));
+        assertEquals("PRESENT", in2.getStatus());
+        Attendance out2 = attendanceService.checkOut(empChained.getId(), LocalTime.of(19, 0));
+        assertEquals("PRESENT", out2.getStatus());
+    }
 }

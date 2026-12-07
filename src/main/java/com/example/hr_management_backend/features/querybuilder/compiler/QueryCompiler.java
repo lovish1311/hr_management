@@ -183,12 +183,22 @@ public class QueryCompiler {
 
         // 4. WHERE Clause compiled from AST FilterGroup
         String whereClause = compileFilterGroup(request.getFilterGroup(), params, paramIdx);
-        if (auth != null && auth.isAuthenticated() && !isGlobalHrOrAdmin && isManager && callerEmpId != null) {
-            String managerScope = "(e.manager_id = :_callerManagerId OR e.id = :_callerManagerId)";
-            params.addValue("_callerManagerId", callerEmpId);
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName()) && !isGlobalHrOrAdmin) {
+            if (callerEmpId == null) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Access denied: unable to resolve authenticated employee scope for query execution.");
+            }
+            String rowScope;
+            if (isManager) {
+                rowScope = "(e.manager_id = :_callerManagerId OR e.id = :_callerManagerId)";
+                params.addValue("_callerManagerId", callerEmpId);
+            } else {
+                rowScope = "e.id = :_callerEmployeeId";
+                params.addValue("_callerEmployeeId", callerEmpId);
+            }
             whereClause = (whereClause != null && !whereClause.isBlank())
-                    ? "(" + whereClause + ") AND " + managerScope
-                    : managerScope;
+                    ? "(" + whereClause + ") AND " + rowScope
+                    : rowScope;
         }
         String wherePart = (whereClause != null && !whereClause.isBlank()) ? "WHERE " + whereClause : "";
 

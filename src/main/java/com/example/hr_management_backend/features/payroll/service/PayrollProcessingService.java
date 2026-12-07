@@ -63,12 +63,14 @@ public class PayrollProcessingService {
         Employee employee = employeeRepository.findById(dto.getEmployeeId())
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + dto.getEmployeeId()));
 
+        boolean targetActive = dto.getIsActive() == null || Boolean.TRUE.equals(dto.getIsActive());
+
         // Deactivate previous active structures for this employee
-        if (Boolean.TRUE.equals(dto.getIsActive())) {
+        if (targetActive) {
             List<SalaryStructure> existing = salaryStructureRepository
                     .findByEmployeeIdOrderByEffectiveDateDesc(dto.getEmployeeId());
             for (SalaryStructure s : existing) {
-                if (Boolean.TRUE.equals(s.getIsActive())) {
+                if (Boolean.TRUE.equals(s.getIsActive()) && (dto.getId() == null || !s.getId().equals(dto.getId()))) {
                     s.setIsActive(false);
                     salaryStructureRepository.save(s);
                 }
@@ -99,7 +101,7 @@ public class PayrollProcessingService {
         entity.setMonthlyTdsOverride(dto.getMonthlyTdsOverride());
 
         entity.setEffectiveDate(dto.getEffectiveDate() != null ? dto.getEffectiveDate() : LocalDate.now());
-        entity.setIsActive(dto.getIsActive() != null ? dto.getIsActive() : true);
+        entity.setIsActive(targetActive);
 
         SalaryStructure saved = salaryStructureRepository.save(entity);
         try {
@@ -263,10 +265,18 @@ public class PayrollProcessingService {
                 .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
         List<MonthlyPayrollInputDto> updated = new ArrayList<>();
 
-        // Fetch company general holidays once for the cycle
-        Set<LocalDate> holidayDates = holidayRepository.findActiveGeneralHolidaysBetween(start, end).stream()
-                .map(Holiday::getDate)
-                .collect(Collectors.toSet());
+        // Fetch company & department-scoped general holidays once for the cycle (zero N+1 queries)
+        Set<LocalDate> allGroupHolidays = new HashSet<>();
+        Map<String, Set<LocalDate>> holidaysByGroup = new HashMap<>();
+        for (Object[] row : holidayRepository.findActiveGeneralHolidayWithGroupBetween(start, end)) {
+            Holiday h = (Holiday) row[0];
+            String grp = row[1] != null ? row[1].toString().trim().toUpperCase() : "ALL";
+            if ("ALL".equals(grp)) {
+                allGroupHolidays.add(h.getDate());
+            } else {
+                holidaysByGroup.computeIfAbsent(grp, k -> new HashSet<>()).add(h.getDate());
+            }
+        }
 
         // Batch pre-fetch all monthly inputs, approved leaves, attendances, and pending arrears (O(1) memory lookup)
         List<MonthlyPayrollInput> existingInputs = monthlyPayrollInputRepository.findByPayrollMonthIgnoreCaseAndPayrollYear(month, year);
@@ -334,10 +344,17 @@ public class PayrollProcessingService {
             double totalLopDays = 0.0;
             int missingSheetDays = 0;
 
+            Set<LocalDate> empDeptHolidays = (emp.getDepartment() != null && !emp.getDepartment().isBlank())
+                    ? holidaysByGroup.getOrDefault(emp.getDepartment().trim().toUpperCase(), Collections.emptySet())
+                    : Collections.emptySet();
+
             if (!evalStart.isAfter(evalEnd)) {
                 for (LocalDate date = evalStart; !date.isAfter(evalEnd); date = date.plusDays(1)) {
-                    // 1. Skip weekends (Saturday & Sunday) and published public holidays
-                    if (date.getDayOfWeek() == DayOfWeek.SATURDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY || holidayDates.contains(date)) {
+                    // 1. Skip weekends (Saturday & Sunday) and applicable published public holidays
+                    if (date.getDayOfWeek() == DayOfWeek.SATURDAY
+                            || date.getDayOfWeek() == DayOfWeek.SUNDAY
+                            || allGroupHolidays.contains(date)
+                            || empDeptHolidays.contains(date)) {
                         continue;
                     }
 
@@ -352,9 +369,8 @@ public class PayrollProcessingService {
                         double coveredPaidDays = 0.0;
                         double unpaidLeaveDays = 0.0;
                         for (LeaveRequest l : dayLeaves) {
-                            double days = l.getTotalDays() != null ? Math.min(1.0, Math.max(0.0, l.getTotalDays())) : 1.0;
-                            String type = l.getLeaveType();
-                            if ("LOP".equalsIgnoreCase(type) || "UNPAID".equalsIgnoreCase(type)) {
+                            double days = computePerDayLeaveFraction(l, d);
+                            if (com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(l.getLeaveType()).isUnpaid()) {
                                 unpaidLeaveDays += days;
                             } else {
                                 coveredPaidDays += days;
@@ -371,8 +387,14 @@ public class PayrollProcessingService {
                             missingSheetDays++;
                         } else {
                             String status = att.getStatus() != null ? att.getStatus().toUpperCase() : "";
-                            if ("LOP_LEAVE".equals(status) || "UNEXCUSED_ABSENT".equals(status) || "ABSENT".equals(status)) {
+                            boolean missingHalfPunches = "HALF_DAY_LEAVE".equals(status)
+                                    && att.getCheckInTime() == null
+                                    && att.getCheckOutTime() == null;
+                            if ("LOP_LEAVE".equals(status) || "UNEXCUSED_ABSENT".equals(status) || "ABSENT".equals(status) || missingHalfPunches) {
                                 totalLopDays += 0.5;
+                                if (missingHalfPunches) {
+                                    missingSheetDays++;
+                                }
                             }
                         }
                         continue;
@@ -953,10 +975,7 @@ public class PayrollProcessingService {
         record.setDepartment(emp.getDepartment());
 
         String bankAcc = emp.getBankAccountNumber();
-        if (bankAcc == null || bankAcc.isBlank()) {
-            bankAcc = "•••• •••• " + (1000 + (emp.getId().intValue() * 123) % 9000);
-        }
-        record.setBankAccountNumber(bankAcc);
+        record.setBankAccountNumber((bankAcc != null && !bankAcc.isBlank()) ? bankAcc.trim() : null);
 
         record.setPayrollMonth(month);
         record.setPayrollYear(year);
@@ -1233,5 +1252,27 @@ public class PayrollProcessingService {
         if (isPublished) {
             throw new IllegalStateException("Pay cycle for " + month + " " + targetYear + " is PUBLISHED and permanently frozen for compliance. Modifications or recalculations are prohibited.");
         }
+    }
+
+    private double computePerDayLeaveFraction(LeaveRequest leave, LocalDate date) {
+        if (leave.getStartDate() != null && leave.getStartDate().equals(leave.getEndDate())) {
+            return leave.getTotalDays() != null ? Math.min(1.0, Math.max(0.0, leave.getTotalDays())) : 1.0;
+        }
+        if (date.equals(leave.getStartDate()) && isSessionMatch(leave.getStartSession(), "2", "SECOND", "AFTERNOON")) {
+            return 0.5;
+        }
+        if (date.equals(leave.getEndDate()) && isSessionMatch(leave.getEndSession(), "1", "FIRST", "MORNING")) {
+            return 0.5;
+        }
+        return 1.0;
+    }
+
+    private boolean isSessionMatch(String session, String... tokens) {
+        if (session == null || session.isBlank()) return false;
+        String upper = session.toUpperCase();
+        for (String t : tokens) {
+            if (upper.contains(t)) return true;
+        }
+        return false;
     }
 }

@@ -32,8 +32,9 @@ public class QuotaValidationRule implements LeavePolicyRule {
     @Override
     public void validate(LeaveRequest request, Employee employee) {
         String reqType = request.getLeaveType() != null ? request.getLeaveType().toUpperCase() : "CASUAL";
-        boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased())
-                || reqType.contains("SHORT") || reqType.contains("EARLY") || reqType.contains("LATE");
+        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
+        boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased()) || canonical.isTimeBased();
 
         if (isTimeBased) {
             return;
@@ -43,7 +44,7 @@ public class QuotaValidationRule implements LeavePolicyRule {
         double requestedDays = request.getTotalDays() != null ? request.getTotalDays() : 1.0;
         double remaining = 0.0;
 
-        if ("UNPAID".equals(reqType) || "WORK_FROM_HOME".equals(reqType) || "WFH".equals(reqType)) {
+        if (canonical.isUnpaid() || canonical.isWfh()) {
             return;
         }
 
@@ -74,20 +75,21 @@ public class QuotaValidationRule implements LeavePolicyRule {
                         return b;
                     });
 
-            String normType = reqType.replaceAll("_LEAVE$", "");
-            remaining = switch (normType) {
-                case "SICK" -> balance.getSickLeaveRemaining();
-                case "EARNED" -> {
+            remaining = switch (canonical) {
+                case SICK -> balance.getSickLeaveRemaining();
+                case EARNED -> {
                     if (employee != null && employee.isProbationActive()) {
                         throw new IllegalStateException("Earned Leave is strictly blocked during probation period.");
                     }
-                    if (request.getStartDate().isAfter(balance.getEffectiveCarriedForwardExpiryDate())) {
+                    java.time.LocalDate expiryDate = balance.getEffectiveCarriedForwardExpiryDate();
+                    if ((request.getStartDate() != null && request.getStartDate().isAfter(expiryDate))
+                            || (request.getEndDate() != null && request.getEndDate().isAfter(expiryDate))) {
                         yield balance.getCurrentYearEarnedLeaveRemaining();
                     } else {
                         yield balance.getEarnedLeaveRemaining();
                     }
                 }
-                case "RESTRICTED_HOLIDAY", "RESTRICTED" -> balance.getRestrictedHolidayRemaining();
+                case RESTRICTED_HOLIDAY -> balance.getRestrictedHolidayRemaining();
                 default -> balance.getCasualLeaveRemaining();
             };
         }

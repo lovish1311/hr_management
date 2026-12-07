@@ -127,4 +127,44 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
         return employeeAuthorityRepository.findAuthoritiesByEmployeeId(employeeId);
     }
+
+    @org.springframework.cache.annotation.Cacheable(
+            value = "user_authorities",
+            key = "'active_' + (#email != null ? #email.trim().toLowerCase() : '')"
+    )
+    public boolean isAccountActive(String email) {
+        if (email == null || email.isBlank()) {
+            return false;
+        }
+        String cleanEmail = email.trim().toLowerCase();
+        var userOpt = userRepository.findByEmail(cleanEmail);
+        var empOpt = employeeRepository.findByEmail(cleanEmail);
+        if (userOpt.isEmpty() && empOpt.isEmpty()) {
+            return false;
+        }
+        if (userOpt.isPresent()) {
+            User user = userOpt.get();
+            if ("DEACTIVATED".equalsIgnoreCase(user.getAccountStatus())
+                    || "PENDING_ACTIVATION".equalsIgnoreCase(user.getAccountStatus())
+                    || Boolean.FALSE.equals(user.getIsActivated())) {
+                return false;
+            }
+            if (empOpt.isEmpty() && user.getEmployeeId() != null) {
+                empOpt = employeeRepository.findById(user.getEmployeeId());
+            }
+        }
+        if (empOpt.isPresent()) {
+            Employee emp = empOpt.get();
+            if ("TERMINATED".equalsIgnoreCase(emp.getStatus()) || "INACTIVE".equalsIgnoreCase(emp.getStatus())) {
+                return false;
+            }
+            if ("NOTICE_PERIOD".equalsIgnoreCase(emp.getStatus())) {
+                java.time.LocalDate effectiveEnd = emp.getRelievingDate() != null ? emp.getRelievingDate() : emp.getNoticeEndDate();
+                if (effectiveEnd != null && java.time.LocalDate.now().isAfter(effectiveEnd)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
 }

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 @Component
+@org.springframework.context.annotation.Profile("!prod")
 @RequiredArgsConstructor
 @Slf4j
 public class DataInitializer implements CommandLineRunner {

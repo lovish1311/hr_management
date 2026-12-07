@@ -263,12 +263,9 @@ public class BannerServiceImpl implements BannerService {
             throw new IllegalArgumentException("Banner title cannot be empty or contain only HTML tags.");
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        boolean willBeActive = (request.getIsActive() == null || Boolean.TRUE.equals(request.getIsActive()))
-                && !request.getStartDate().isAfter(now)
-                && !request.getExpiryDate().isBefore(now);
-        if (willBeActive) {
-            checkActiveBannerCap();
+        boolean targetIsActive = request.getIsActive() == null || Boolean.TRUE.equals(request.getIsActive());
+        if (targetIsActive) {
+            checkActiveBannerCap(request.getStartDate(), request.getExpiryDate(), null);
         }
 
         Long actorEmpId = null;
@@ -333,22 +330,9 @@ public class BannerServiceImpl implements BannerService {
             throw new ObjectOptimisticLockingFailureException(Banner.class, id);
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        boolean wasActive = Boolean.TRUE.equals(banner.getIsActive())
-                && !banner.getStartDate().isAfter(now)
-                && !banner.getExpiryDate().isBefore(now);
-
-        LocalDateTime effectiveStart = request.getStartDate();
-        LocalDateTime effectiveExpiry = request.getExpiryDate();
         boolean newIsActive = request.getIsActive() != null ? Boolean.TRUE.equals(request.getIsActive()) : Boolean.TRUE.equals(banner.getIsActive());
-
-        boolean willBeActive = newIsActive
-                && !effectiveStart.isAfter(now)
-                && !effectiveExpiry.isBefore(now);
-
-        // Enforce active banner cap only when activating an inactive or scheduled/expired banner
-        if (!wasActive && willBeActive) {
-            checkActiveBannerCap();
+        if (newIsActive) {
+            checkActiveBannerCap(request.getStartDate(), request.getExpiryDate(), id);
         }
 
         LocalDateTime oldStartDate = banner.getStartDate();
@@ -423,10 +407,11 @@ public class BannerServiceImpl implements BannerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Banner not found with id: " + id));
 
         boolean newStatus = !Boolean.TRUE.equals(banner.getIsActive());
-        LocalDateTime now = LocalDateTime.now();
-        if (newStatus && (banner.getStartDate() == null || !banner.getStartDate().isAfter(now))
-                      && (banner.getExpiryDate() == null || !banner.getExpiryDate().isBefore(now))) {
-            checkActiveBannerCap();
+        if (newStatus && banner.getStartDate() != null && banner.getExpiryDate() != null) {
+            checkActiveBannerCap(banner.getStartDate(), banner.getExpiryDate(), id);
+        } else if (newStatus) {
+            LocalDateTime now = LocalDateTime.now();
+            checkActiveBannerCap(now, now, id);
         }
 
         banner.setIsActive(newStatus);
@@ -559,12 +544,15 @@ public class BannerServiceImpl implements BannerService {
         return date.withYear(targetYear);
     }
 
-    private void checkActiveBannerCap() {
-        LocalDateTime now = LocalDateTime.now();
-        long activeCount = bannerRepository.countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqual(now, now);
+    private void checkActiveBannerCap(LocalDateTime windowStart, LocalDateTime windowEnd, Long excludeId) {
+        long activeCount = (excludeId != null)
+                ? bannerRepository.countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqualAndIdNot(
+                        windowEnd, windowStart, excludeId)
+                : bannerRepository.countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqual(
+                        windowEnd, windowStart);
         if (activeCount >= MAX_ACTIVE_BANNERS_LIMIT) {
             throw new IllegalStateException("Maximum limit of " + MAX_ACTIVE_BANNERS_LIMIT +
-                    " active banners reached. Please expire or deactivate existing banners before activating new ones.");
+                    " overlapping active banners reached for this schedule window. Please expire or deactivate existing banners before activating new ones.");
         }
     }
 

@@ -35,6 +35,8 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
     private final JwtUtils jwtUtils;
     private final PermissionWebSocketSessionManager permissionWebSocketSessionManager;
     private final SalaryStructureRepository salaryStructureRepository;
+    private final com.example.hr_management_backend.features.leaves.repository.LeaveBalanceRepository leaveBalanceRepository;
+    private final com.example.hr_management_backend.features.leaves.service.LeaveAccrualService leaveAccrualService;
 
     @Override
     @Transactional
@@ -87,6 +89,19 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
         }
 
         Employee saved = employeeRepository.save(employee);
+        int currentYear = LocalDate.now().getYear();
+        leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(employeeId, currentYear).ifPresent(balance -> {
+            if (balance.getEarnedLeaveQuota() == null || balance.getEarnedLeaveQuota() == 0.0) {
+                int monthsWorked = leaveAccrualService.calculateAccrualMonthsWorked(saved.getJoiningDate(), currentYear);
+                double unlockedEl = leaveAccrualService.calculateProratedQuota(
+                        com.example.hr_management_backend.features.leaves.service.LeaveAccrualService.STANDARD_EARNED_LEAVE_QUOTA,
+                        monthsWorked);
+                balance.setEarnedLeaveQuota(unlockedEl);
+                leaveBalanceRepository.save(balance);
+                log.info("[Lifecycle] Unlocked Earned Leave quota ({}) for confirmed employeeId={} for year={}",
+                        unlockedEl, employeeId, currentYear);
+            }
+        });
         log.info("[Lifecycle] Probation CONFIRMED for employeeId={} ({}) by actor={}. Notes: {}",
                 employeeId, saved.getEmail(), actorEmail, req != null ? req.getNotes() : "N/A");
 
@@ -142,7 +157,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
+    @CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public EmployeeDetailDto relieveEmployee(Long employeeId, RelieveEmployeeRequest req, String actorEmail) {
         Employee employee = employeeRepository.findByIdForUpdate(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
@@ -285,6 +300,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
 
         employee.setNoticeDurationDays(totalDays);
         employee.setNoticeEndDate(newEnd);
+        employee.setRelievingDate(newEnd);
         employee.setIsNoticePeriod(true);
         employee.setStatus("NOTICE_PERIOD");
 
@@ -297,7 +313,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
+    @CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public EmployeeDetailDto retractResignation(Long employeeId, RetractResignationRequest req, String actorEmail) {
         Employee employee = employeeRepository.findByIdForUpdate(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + employeeId));
@@ -320,7 +336,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
         employee.setNoticeEndDate(null);
         employee.setNoticeDurationDays(null);
         employee.setRelievingDate(null);
-        employee.setStatus("ACTIVE");
+        employee.setStatus(Boolean.TRUE.equals(employee.getIsProbation()) ? "PROBATION" : "ACTIVE");
 
         // Restore user account if needed
         if (employee.getEmail() != null) {

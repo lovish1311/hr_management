@@ -157,9 +157,12 @@ public class LeaveBalance {
         if (activeCarried <= 0.0) {
             return 0.0;
         }
-        double preExpiryPending = (earnedLeavePendingPreExpiry != null && earnedLeavePendingPreExpiry > 0.0)
-                ? earnedLeavePendingPreExpiry
-                : (earnedLeavePending != null ? earnedLeavePending : 0.0);
+        double preExpiryPending = earnedLeavePendingPreExpiry != null ? earnedLeavePendingPreExpiry : 0.0;
+        double postExpiryPending = earnedLeavePendingPostExpiry != null ? earnedLeavePendingPostExpiry : 0.0;
+        // Fallback for legacy calls only when neither segregated bucket is populated
+        if (preExpiryPending == 0.0 && postExpiryPending == 0.0 && earnedLeavePending != null && earnedLeavePending > 0.0) {
+            preExpiryPending = earnedLeavePending;
+        }
         double pendingOnCarried = Math.min(activeCarried, preExpiryPending);
         return Math.max(0.0, activeCarried - pendingOnCarried);
     }

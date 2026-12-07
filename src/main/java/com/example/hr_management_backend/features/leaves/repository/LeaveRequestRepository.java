@@ -24,16 +24,16 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
     List<LeaveRequest> findAllPendingOrCancelRequested();
 
     @Query("SELECT COUNT(lr) > 0 FROM LeaveRequest lr WHERE lr.employeeId = :employeeId " +
-           "AND lr.status = 'APPROVED' AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
+           "AND lr.status IN ('APPROVED', 'CANCEL_REQUESTED') AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
            "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false)")
     boolean isEmployeeOnApprovedLeave(@Param("employeeId") Long employeeId, @Param("targetDate") LocalDate targetDate);
 
     @Query("SELECT DISTINCT lr.employeeId FROM LeaveRequest lr WHERE lr.employeeId IN :employeeIds " +
-           "AND lr.status = 'APPROVED' AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
+           "AND lr.status IN ('APPROVED', 'CANCEL_REQUESTED') AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
            "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false)")
     List<Long> findEmployeeIdsOnApprovedLeave(@Param("employeeIds") List<Long> employeeIds, @Param("targetDate") LocalDate targetDate);
 
-    @Query("SELECT COUNT(DISTINCT lr.employeeId) FROM LeaveRequest lr WHERE lr.status = 'APPROVED' " +
+    @Query("SELECT COUNT(DISTINCT lr.employeeId) FROM LeaveRequest lr WHERE lr.status IN ('APPROVED', 'CANCEL_REQUESTED') " +
            "AND :targetDate BETWEEN lr.startDate AND lr.endDate " +
            "AND (lr.isTimeBased IS NULL OR lr.isTimeBased = false) " +
            "AND UPPER(COALESCE(lr.leaveType, '')) NOT IN ('WORK_FROM_HOME', 'WFH')")
@@ -62,12 +62,12 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
                                               @Param("startDate") LocalDate startDate,
                                               @Param("endDate") LocalDate endDate);
 
-    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.employeeId = :employeeId AND lr.status = 'APPROVED' AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.employeeId = :employeeId AND lr.status IN ('APPROVED', 'CANCEL_REQUESTED') AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
     List<LeaveRequest> findApprovedLeavesForEmployeeInRange(@Param("employeeId") Long employeeId,
                                                            @Param("startDate") LocalDate startDate,
                                                            @Param("endDate") LocalDate endDate);
 
-    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status = 'APPROVED' AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status IN ('APPROVED', 'CANCEL_REQUESTED') AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
     List<LeaveRequest> findAllApprovedLeavesInRange(@Param("startDate") LocalDate startDate,
                                                    @Param("endDate") LocalDate endDate);
 
@@ -114,7 +114,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
      * Batch fetch all approved leaves for a specific date across all employees.
      * Used by biometric import to avoid N+1 queries.
      */
-    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status = 'APPROVED' " +
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status IN ('APPROVED', 'CANCEL_REQUESTED') " +
            "AND lr.startDate <= :targetDate AND lr.endDate >= :targetDate")
     List<LeaveRequest> findAllApprovedForDate(@Param("targetDate") LocalDate targetDate);
 

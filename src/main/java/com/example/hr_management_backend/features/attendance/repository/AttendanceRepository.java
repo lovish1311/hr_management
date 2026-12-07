@@ -17,5 +17,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     List<Attendance> findByDateBetween(LocalDate startDate, LocalDate endDate);
     List<Attendance> findByDate(LocalDate date);
     long countByDateAndStatus(LocalDate date, String status);
+
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(DISTINCT a.employeeId) FROM Attendance a WHERE a.date = :date " +
+            "AND (a.status IN ('PRESENT', 'LATE', 'PRESENT (WFH)', 'HALF_DAY') " +
+            "OR (a.status = 'HALF_DAY_LEAVE' AND a.checkInTime IS NOT NULL))")
+    long countPresentOnDate(@org.springframework.data.repository.query.Param("date") LocalDate date);
 }
 

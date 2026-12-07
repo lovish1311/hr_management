@@ -116,8 +116,11 @@ public class EmployeeServiceImpl implements EmployeeService {
             throw new IllegalArgumentException("SUPER_ADMIN role cannot be assigned during employee creation. Permitted roles are EMPLOYEE, MANAGER, HR, or ADMIN.");
         }
 
-        if ("ADMIN".equalsIgnoreCase(rawRole)) {
-            employee.setRole("ADMIN");
+        if ("ADMIN".equalsIgnoreCase(rawRole) || "ADMIN".equalsIgnoreCase(rawSystemRole)) {
+            enforceAdminAssignmentPermission();
+            if ("ADMIN".equalsIgnoreCase(rawRole)) {
+                employee.setRole("ADMIN");
+            }
             employee.setSystemRole("ADMIN");
         }
 
@@ -165,7 +168,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
+    @CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public Employee updateEmployee(Long id, Employee employeeDetails) {
         Employee employee = employeeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found with id: " + id));
@@ -192,14 +195,44 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (employeeDetails.getDepartment() != null) employee.setDepartment(employeeDetails.getDepartment());
         if (employeeDetails.getDesignation() != null) employee.setDesignation(employeeDetails.getDesignation());
         if (employeeDetails.getRole() != null) {
-            if ("SUPER_ADMIN".equalsIgnoreCase(employeeDetails.getRole()) && !"SUPER_ADMIN".equalsIgnoreCase(previousRole)) {
+            String normalizedTargetRole = employeeDetails.getRole().trim().toUpperCase().replace("ROLE_", "");
+            String normalizedPrevRole = previousRole != null ? previousRole.trim().toUpperCase().replace("ROLE_", "") : "EMPLOYEE";
+            if ("SUPER_ADMIN".equalsIgnoreCase(normalizedTargetRole) && !"SUPER_ADMIN".equalsIgnoreCase(normalizedPrevRole)) {
                 throw new IllegalArgumentException("Cannot assign SUPER_ADMIN role via employee update.");
             }
-            employee.setRole(employeeDetails.getRole());
-            if (!employeeDetails.getRole().equalsIgnoreCase(previousRole) && employee.getEmail() != null) {
+            if ("ADMIN".equalsIgnoreCase(normalizedTargetRole) && !"ADMIN".equalsIgnoreCase(normalizedPrevRole)) {
+                enforceAdminAssignmentPermission();
+            }
+            employee.setRole(normalizedTargetRole);
+            if ("ADMIN".equalsIgnoreCase(normalizedTargetRole)) {
+                employee.setSystemRole("ADMIN");
+            } else if ("ADMIN".equalsIgnoreCase(employee.getSystemRole()) && employeeDetails.getSystemRole() == null) {
+                employee.setSystemRole("NONE");
+            }
+            if (!normalizedTargetRole.equalsIgnoreCase(normalizedPrevRole) && employee.getEmail() != null) {
                 String normalizedEmail = employee.getEmail().trim().toLowerCase();
                 userRepository.findByEmail(normalizedEmail).ifPresent(u -> {
-                    u.setRole(employeeDetails.getRole());
+                    u.setRole("ROLE_" + normalizedTargetRole);
+                    u.setSystemRole(employee.getSystemRole() != null ? employee.getSystemRole() : "NONE");
+                    userRepository.save(u);
+                });
+                jwtUtils.revokeUserTokens(normalizedEmail);
+            }
+        }
+        if (employeeDetails.getSystemRole() != null) {
+            String normalizedTargetSysRole = employeeDetails.getSystemRole().trim().toUpperCase().replace("ROLE_", "");
+            String prevSysRole = employee.getSystemRole() != null ? employee.getSystemRole().trim().toUpperCase().replace("ROLE_", "") : "NONE";
+            if ("SUPER_ADMIN".equalsIgnoreCase(normalizedTargetSysRole) && !"SUPER_ADMIN".equalsIgnoreCase(prevSysRole)) {
+                throw new IllegalArgumentException("Cannot assign SUPER_ADMIN role via employee update.");
+            }
+            if ("ADMIN".equalsIgnoreCase(normalizedTargetSysRole) && !"ADMIN".equalsIgnoreCase(prevSysRole)) {
+                enforceAdminAssignmentPermission();
+            }
+            employee.setSystemRole(normalizedTargetSysRole);
+            if (!normalizedTargetSysRole.equalsIgnoreCase(prevSysRole) && employee.getEmail() != null) {
+                String normalizedEmail = employee.getEmail().trim().toLowerCase();
+                userRepository.findByEmail(normalizedEmail).ifPresent(u -> {
+                    u.setSystemRole(normalizedTargetSysRole);
                     userRepository.save(u);
                 });
                 jwtUtils.revokeUserTokens(normalizedEmail);
@@ -278,13 +311,36 @@ public class EmployeeServiceImpl implements EmployeeService {
             employee.setNoticeEndDate(employeeDetails.getNoticeEndDate());
         }
 
-        employee.setBiometricName(employeeDetails.getBiometricName());
-        employee.setLateArrivalAllowedUntil(employeeDetails.getLateArrivalAllowedUntil());
-        employee.setEarlyOutAllowedAfter(employeeDetails.getEarlyOutAllowedAfter());
-        employee.setIsAttendanceTracked(employeeDetails.getIsAttendanceTracked() != null ? employeeDetails.getIsAttendanceTracked() : true);
-        employee.setDepartmentCategory(employeeDetails.getDepartmentCategory());
+        if (employeeDetails.getBiometricName() != null) {
+            employee.setBiometricName(employeeDetails.getBiometricName());
+        }
+        if (employeeDetails.getLateArrivalAllowedUntil() != null) {
+            employee.setLateArrivalAllowedUntil(employeeDetails.getLateArrivalAllowedUntil());
+        }
+        if (employeeDetails.getEarlyOutAllowedAfter() != null) {
+            employee.setEarlyOutAllowedAfter(employeeDetails.getEarlyOutAllowedAfter());
+        }
+        if (employeeDetails.getIsAttendanceTracked() != null) {
+            employee.setIsAttendanceTracked(employeeDetails.getIsAttendanceTracked());
+        }
+        if (employeeDetails.getDepartmentCategory() != null) {
+            employee.setDepartmentCategory(employeeDetails.getDepartmentCategory());
+        }
 
         return employeeRepository.save(employee);
+    }
+
+    private void enforceAdminAssignmentPermission() {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName())) {
+            boolean isPrivilegedAdmin = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority()) || "ROLE_ADMIN".equals(a.getAuthority()));
+            if (!isPrivilegedAdmin) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Only Admins or Super Admins can assign the ADMIN role.");
+            }
+        }
     }
 
     @Override
@@ -478,7 +534,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
+    @CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public void deleteEmployee(Long id) {
         employeeRepository.findById(id).ifPresent(emp -> {
             jwtUtils.revokeUserTokens(emp.getEmail());

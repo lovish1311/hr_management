@@ -41,6 +41,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 if (claims != null) {
                     String username = claims.getSubject();
+                    if (!userDetailsService.isAccountActive(username)) {
+                        logger.warn("Blocked JWT fast-path request for inactive or deactivated account: " + username);
+                        SecurityContextHolder.clearContext();
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
                     Object authObj = claims.get("authorities");
                     java.util.List<String> authStrings = null;
                     if (authObj instanceof java.util.List<?> list) {
@@ -81,7 +87,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                         }
                                     }
                                 }
-                            } catch (Exception ignored) {}
+                            } catch (Exception e) {
+                                logger.warn("Failed to load dynamic authorities for employeeId " + employeeId, e);
+                            }
                         } else {
                             resolvedAuths.addAll(authStrings);
                         }

@@ -28,14 +28,11 @@ public interface BannerCommentReactionRepository extends JpaRepository<BannerCom
             Long commentId, Long employeeId, BannerReactionType reactionType
     );
 
-    @Modifying
-    @Query(value = "INSERT INTO banner_comment_reactions (comment_id, employee_id, reaction_type, created_at) " +
-            "VALUES (:commentId, :employeeId, :reactionType, NOW()) " +
-            "ON CONFLICT (comment_id, employee_id, reaction_type) DO NOTHING", nativeQuery = true)
-    int insertIgnore(
-            @Param("commentId") Long commentId,
-            @Param("employeeId") Long employeeId,
-            @Param("reactionType") String reactionType
+    /**
+     * Checks if a reaction entry exists for an employee on a comment.
+     */
+    boolean existsByCommentIdAndEmployeeIdAndReactionType(
+            Long commentId, Long employeeId, BannerReactionType reactionType
     );
 
     /**

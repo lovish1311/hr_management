@@ -44,7 +44,7 @@ class QueryCompilerTest {
         assertTrue(compiled.getSelectSql().contains("FROM employees e"));
         assertTrue(compiled.getSelectSql().contains("LIMIT :limit OFFSET :offset"));
         assertEquals(20, compiled.getParameters().getValue("limit"));
-        assertEquals(0, compiled.getParameters().getValue("offset"));
+        assertEquals(0L, compiled.getParameters().getValue("offset"));
         assertEquals(3, compiled.getProjectedColumns().size());
     }
 
@@ -168,7 +168,7 @@ class QueryCompilerTest {
 
         assertTrue(compiled.getSelectSql().contains("FROM attendance a JOIN employees e ON a.employee_id = e.id"));
         assertEquals(50, compiled.getParameters().getValue("limit"));
-        assertEquals(50, compiled.getParameters().getValue("offset"));
+        assertEquals(50L, compiled.getParameters().getValue("offset"));
     }
 
     @Test
@@ -183,6 +183,6 @@ class QueryCompilerTest {
         QueryCompiler.CompiledQuery compiled = compiler.compile(req);
 
         assertEquals(500, compiled.getParameters().getValue("limit"));
-        assertEquals(0, compiled.getParameters().getValue("offset"));
+        assertEquals(0L, compiled.getParameters().getValue("offset"));
     }
 }

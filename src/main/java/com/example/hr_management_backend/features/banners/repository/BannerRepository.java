@@ -26,10 +26,12 @@ public interface BannerRepository extends JpaRepository<Banner, Long> {
     List<Banner> findAllByOrderByCreatedAtDesc();
 
     /**
-     * Counts active, currently live banners to enforce the system concurrency cap (max 15 banners).
-     * Pre-scheduled banners (startDate > now) do not consume the live display cap.
+     * Counts active banners overlapping a given window [windowStart, windowEnd] to enforce the concurrency limit.
      */
-    long countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqual(LocalDateTime nowStart, LocalDateTime nowExpiry);
+    long countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqual(LocalDateTime windowEnd, LocalDateTime windowStart);
+
+    long countByIsActiveTrueAndStartDateLessThanEqualAndExpiryDateGreaterThanEqualAndIdNot(
+            LocalDateTime windowEnd, LocalDateTime windowStart, Long excludeId);
 
     /**
      * Duplicate check for automated birthday and anniversary banners.
@@ -50,6 +52,10 @@ public interface BannerRepository extends JpaRepository<Banner, Long> {
      * Finds expired celebration banners for batch purging.
      */
     List<Banner> findByBannerTypeAndExpiryDateBefore(com.example.hr_management_backend.features.banners.model.BannerType bannerType, LocalDateTime expiry);
+
+    @Query("SELECT b FROM Banner b WHERE b.bannerType = com.example.hr_management_backend.features.banners.model.BannerType.CELEBRATION " +
+           "AND b.expiryDate < :expiry AND (b.createdByEmail = 'system.milestone@company.internal' OR (b.createdByEmail IS NULL AND b.createdById IS NULL))")
+    List<Banner> findExpiredSystemCelebrations(@Param("expiry") LocalDateTime expiry);
 
     /**
      * Deletes expired celebration banners.

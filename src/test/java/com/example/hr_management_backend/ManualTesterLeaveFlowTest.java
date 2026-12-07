@@ -20,6 +20,9 @@ public class ManualTesterLeaveFlowTest {
     @Autowired
     private LeaveService leaveService;
 
+    @Autowired
+    private com.example.hr_management_backend.features.employees.repository.EmployeeRepository employeeRepository;
+
     @Test
     @DisplayName("MANUAL TESTER SIMULATION: Full Employee Application -> Manager Approval -> HR On-Behalf & Withdrawal Flow")
     public void executeManualTesterFlow() {
@@ -27,9 +30,13 @@ public class ManualTesterLeaveFlowTest {
         System.out.println("STARTING MANUAL TESTER AUTOMATION: LEAVE MANAGEMENT WORKFLOW");
         System.out.println("====================================================================\n");
 
-        Long empId = 2L; // Lovish Kumar
-        Long managerId = 101L; // Harsh Kaushal (Manager)
-        Long hrActorId = 1L; // Super Admin / HR
+        var lovishEmp = employeeRepository.findByEmail("lovish@company.com")
+                .orElseThrow(() -> new IllegalStateException("Seeded employee lovish@company.com not found"));
+        var hrEmp = employeeRepository.findByEmail("hr@company.com")
+                .orElseThrow(() -> new IllegalStateException("Seeded HR hr@company.com not found"));
+        Long empId = lovishEmp.getId();
+        Long managerId = lovishEmp.getManager() != null ? lovishEmp.getManager().getId() : hrEmp.getId();
+        Long hrActorId = hrEmp.getId();
         int year = 2026;
 
         // STEP 1 & 2: Inspect initial balance

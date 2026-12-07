@@ -167,9 +167,8 @@ class AuthLifecycleAndOptimizationTest {
         assertEquals("newhire@company.com", activatedEmail);
         assertTrue(user.getIsActivated());
         assertEquals("ACTIVE", user.getAccountStatus());
-        assertTrue(token.getUsed());
         verify(userRepository).save(user);
-        verify(userActivationTokenRepository).save(token);
+        verify(userActivationTokenRepository).markTokenUsedAtomically(eq(10L), any(LocalDateTime.class));
         verify(userActivationTokenRepository).invalidateActiveTokensForUser(4L);
     }
 

@@ -276,12 +276,12 @@ public class LeavePolicyTest {
         LeaveRequest submittedEarly = leaveService.applyForLeave(earlyOut);
         assertTrue(submittedEarly.getIsTimeBased(), "isTimeBased field MUST be automatically set to true for EARLY_OUT");
 
-        // 3. Regular Leave (Casual) must have isTimeBased = false
+        // 3. Regular Leave (Casual) must have isTimeBased = false (Sept 28, 2026 is Monday)
         LeaveRequest casual = LeaveRequest.builder()
                 .employeeId(empId)
                 .leaveType("CASUAL")
-                .startDate(LocalDate.of(2026, 9, 27))
-                .endDate(LocalDate.of(2026, 9, 27))
+                .startDate(LocalDate.of(2026, 9, 28))
+                .endDate(LocalDate.of(2026, 9, 28))
                 .reason("Casual Leave")
                 .build();
 
@@ -336,7 +336,7 @@ public class LeavePolicyTest {
         LeaveRequest submittedLate = leaveService.applyForLeave(lateReq);
 
         // Approve Late Arrival permission
-        leaveService.updateStatus(submittedLate.getId(), "APPROVED", null, 101L);
+        leaveService.updateStatus(submittedLate.getId(), "APPROVED", null, "admin@company.com");
 
         // Trigger sync manually for test assertion
         attendanceService.syncLeaveToAttendance(targetEmpId, testDate, testDate, "LATE_ARRIVAL");

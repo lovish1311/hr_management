@@ -34,6 +34,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
     private final BannerRepository bannerRepository;
     private final EmployeeRepository employeeRepository;
     private final BannerCommentWebSocketSessionManager webSocketSessionManager;
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Override
     @Transactional(readOnly = true)
@@ -285,7 +286,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
 
         if ("ADD".equals(resolvedAction)) {
             if (existing.isEmpty()) {
-                bannerCommentReactionRepository.insertIgnore(commentId, employeeId, reactionType.name());
+                insertReactionIdempotent(commentId, employeeId, reactionType);
             }
         } else if ("REMOVE".equals(resolvedAction)) {
             existing.ifPresent(bannerCommentReactionRepository::delete);
@@ -293,7 +294,7 @@ public class BannerCommentServiceImpl implements BannerCommentService {
             if (existing.isPresent()) {
                 bannerCommentReactionRepository.delete(existing.get());
             } else {
-                bannerCommentReactionRepository.insertIgnore(commentId, employeeId, reactionType.name());
+                insertReactionIdempotent(commentId, employeeId, reactionType);
             }
         }
 
@@ -330,6 +331,27 @@ public class BannerCommentServiceImpl implements BannerCommentService {
         ));
 
         return dto;
+    }
+
+    private void insertReactionIdempotent(Long commentId, Long employeeId, BannerReactionType reactionType) {
+        try {
+            org.springframework.transaction.support.TransactionTemplate requiresNewTx =
+                    new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            requiresNewTx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            requiresNewTx.executeWithoutResult(status -> {
+                if (!bannerCommentReactionRepository.existsByCommentIdAndEmployeeIdAndReactionType(commentId, employeeId, reactionType)) {
+                    BannerCommentReaction reaction = BannerCommentReaction.builder()
+                            .commentId(commentId)
+                            .employeeId(employeeId)
+                            .reactionType(reactionType)
+                            .build();
+                    bannerCommentReactionRepository.saveAndFlush(reaction);
+                }
+            });
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            log.debug("[BannerCommentServiceImpl] Concurrent duplicate comment reaction ignored for commentId={}, employeeId={}, type={}",
+                    commentId, employeeId, reactionType);
+        }
     }
 
     @Override

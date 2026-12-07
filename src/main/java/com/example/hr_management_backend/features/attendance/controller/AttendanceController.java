@@ -32,6 +32,7 @@ public class AttendanceController {
             @RequestParam(required = false) Long employeeId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime time,
             Authentication authentication) {
+        validateManualTimeOverride(time, authentication);
         Long targetId = resolveEmployeeId(employeeId, authentication);
         return ResponseEntity.ok(attendanceService.checkIn(targetId, time));
     }
@@ -42,8 +43,22 @@ public class AttendanceController {
             @RequestParam(required = false) Long employeeId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime time,
             Authentication authentication) {
+        validateManualTimeOverride(time, authentication);
         Long targetId = resolveEmployeeId(employeeId, authentication);
         return ResponseEntity.ok(attendanceService.checkOut(targetId, time));
+    }
+
+    private void validateManualTimeOverride(LocalTime time, Authentication authentication) {
+        if (time == null) {
+            return;
+        }
+        boolean isPrivileged = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                        || "ROLE_ADMIN".equals(a.getAuthority())
+                        || "ROLE_HR".equals(a.getAuthority()));
+        if (!isPrivileged) {
+            throw new AccessDeniedException("Only HR or Admins may specify manual check-in or check-out times.");
+        }
     }
 
     @PostMapping("/mark")

@@ -37,6 +37,7 @@ public class DashboardServiceImpl implements DashboardService {
         // Personal leave reasons and pending leave lists are reserved for managers and HR/Admins
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         boolean isElevated = false;
+        boolean hasLeaveApproveAll = false;
         boolean isManager = false;
         if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
             isElevated = auth.getAuthorities().stream().anyMatch(a ->
@@ -44,10 +45,13 @@ public class DashboardServiceImpl implements DashboardService {
                     || "ROLE_ADMIN".equals(a.getAuthority())
                     || "ROLE_HR".equals(a.getAuthority())
             );
+            hasLeaveApproveAll = auth.getAuthorities().stream().anyMatch(a ->
+                    "LEAVE_APPROVE_ALL".equals(a.getAuthority())
+            );
             isManager = auth.getAuthorities().stream().anyMatch(a -> "ROLE_MANAGER".equals(a.getAuthority()));
         }
-        final boolean canViewAllPending = isElevated;
-        final Long managerId = (!isElevated && isManager && auth != null)
+        final boolean canViewAllPending = isElevated || hasLeaveApproveAll;
+        final Long managerId = (!canViewAllPending && isManager && auth != null)
                 ? employeeRepository.findByEmail(auth.getName()).map(e -> e.getId()).orElse(null)
                 : null;
         final boolean canViewPendingLeaves = canViewAllPending || managerId != null;
@@ -59,9 +63,9 @@ public class DashboardServiceImpl implements DashboardService {
                 dbExecutor
         );
 
-        // 2. Present today count (leveraging indexed idx_attendance_date_status)
+        // 2. Present today count (includes PRESENT, LATE, WFH, HALF_DAY, and worked HALF_DAY_LEAVE)
         CompletableFuture<Integer> presentTodayFuture = CompletableFuture.supplyAsync(
-                () -> (int) attendanceRepository.countByDateAndStatus(today, "PRESENT"),
+                () -> (int) attendanceRepository.countPresentOnDate(today),
                 dbExecutor
         );
 

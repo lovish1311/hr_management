@@ -39,6 +39,7 @@ public class HolidayLeavePolicyRule implements LeavePolicyRule {
         }
 
         String type = request.getLeaveType() != null ? request.getLeaveType().toUpperCase().trim() : "CASUAL";
+        String applicableGroup = employee != null ? employee.getDepartment() : null;
 
         if (type.contains("RESTRICTED")) {
             // Restricted Holiday must be single-day
@@ -47,7 +48,7 @@ public class HolidayLeavePolicyRule implements LeavePolicyRule {
             }
 
             // Verify that an active, published Restricted Holiday exists on this date
-            Optional<Holiday> rhOpt = holidayRepository.findActiveRestrictedHolidayOnDate(request.getStartDate());
+            Optional<Holiday> rhOpt = holidayRepository.findActiveRestrictedHolidayOnDateForGroup(request.getStartDate(), applicableGroup);
             if (rhOpt.isEmpty()) {
                 throw new IllegalArgumentException("No active restricted holiday is configured on " + request.getStartDate());
             }
@@ -68,7 +69,7 @@ public class HolidayLeavePolicyRule implements LeavePolicyRule {
         } else {
             // General Holiday Validation: single day leaves on official General Holidays should not be applied
             if (request.getStartDate().equals(request.getEndDate())) {
-                List<Holiday> generalHolidays = holidayRepository.findActiveGeneralHolidayOnDate(request.getStartDate());
+                List<Holiday> generalHolidays = holidayRepository.findActiveGeneralHolidayOnDateForGroup(request.getStartDate(), applicableGroup);
                 if (!generalHolidays.isEmpty()) {
                     Holiday gh = generalHolidays.get(0);
                     throw new IllegalArgumentException(request.getStartDate() + " is already an official company holiday (" +

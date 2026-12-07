@@ -29,6 +29,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@org.springframework.transaction.annotation.Transactional
 public class HolidaySystemIntegrationTest {
 
     @Autowired
@@ -347,5 +348,56 @@ public class HolidaySystemIntegrationTest {
                 .build());
         assertNotNull(rh3.getId());
         assertEquals("PENDING", rh3.getStatus());
+    }
+
+    @Test
+    @DisplayName("Regression: Department-scoped holiday list applies only to matching department")
+    void testDepartmentScopedHolidayAppliesOnlyToTargetGroup() {
+        int year = 2027;
+        HolidayList salesList = holidayService.createHolidayList(HolidayList.builder()
+                .name("Sales Offsite Holiday 2027")
+                .year(year)
+                .applicableGroup("Sales")
+                .build(), testManager.getId());
+
+        LocalDate salesHolidayDate = LocalDate.of(2027, 6, 15); // Tuesday
+        holidayService.addHoliday(salesList.getId(), Holiday.builder()
+                .name("Sales Appreciation Day")
+                .date(salesHolidayDate)
+                .type("GENERAL")
+                .build());
+        holidayService.togglePublishHolidayList(salesList.getId(), true);
+
+        Employee salesEmp = employeeRepository.save(Employee.builder()
+                .firstName("Sales")
+                .lastName("Rep")
+                .email("sales.holiday@company.com")
+                .department("Sales")
+                .role("EMPLOYEE")
+                .joiningDate(LocalDate.of(2025, 1, 1))
+                .build());
+
+        // Engineering employee sees 0 holidays from Sales list and CAN apply leave on June 15, 2027
+        EmployeeHolidayCalendarDto engCal = holidayService.getEmployeeHolidayCalendar(year, testEmployee.getId());
+        assertFalse(engCal.getHolidays().stream().anyMatch(h -> salesHolidayDate.equals(h.getDate())));
+        LeaveRequest engLeave = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .startDate(salesHolidayDate)
+                .endDate(salesHolidayDate)
+                .leaveType("CASUAL")
+                .reason("Personal work")
+                .build());
+        assertEquals(1.0, engLeave.getTotalDays());
+
+        // Sales employee sees the Sales holiday and cannot apply regular leave on it
+        EmployeeHolidayCalendarDto salesCal = holidayService.getEmployeeHolidayCalendar(year, salesEmp.getId());
+        assertTrue(salesCal.getHolidays().stream().anyMatch(h -> salesHolidayDate.equals(h.getDate())));
+        assertThrows(IllegalArgumentException.class, () -> leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(salesEmp.getId())
+                .startDate(salesHolidayDate)
+                .endDate(salesHolidayDate)
+                .leaveType("CASUAL")
+                .reason("Should be blocked as Sales holiday")
+                .build()));
     }
 }

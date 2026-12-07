@@ -53,6 +53,15 @@ public class EnterpriseRbacTest {
     @Autowired
     private LeaveRequestRepository leaveRequestRepository;
 
+    @Autowired
+    private com.example.hr_management_backend.features.auth.service.AuthService authService;
+
+    @Autowired
+    private com.example.hr_management_backend.features.performance.service.PerformanceService performanceService;
+
+    @Autowired
+    private com.example.hr_management_backend.features.attendance.controller.AttendanceController attendanceController;
+
     private Employee employee1;
     private Employee employee2;
 
@@ -488,5 +497,46 @@ public class EnterpriseRbacTest {
         // Now unassign
         var unassignedSummary = employeeService.assignManager(employee1.getId(), null);
         assertNull(unassignedSummary.getManagerId());
+    }
+
+    @Test
+    @DisplayName("Regression: Partial update preserves biometric/tracking fields; demotion clears systemRole; PerformanceService & AttendanceController enforce authorization")
+    void testSecurityAndPartialUpdateRegressions() {
+        // 1. Partial update preserves omitted biometricName, lateArrivalAllowedUntil, and isAttendanceTracked=false
+        employee1.setBiometricName("RBAC_BIO");
+        employee1.setLateArrivalAllowedUntil(java.time.LocalTime.of(10, 45));
+        employee1.setIsAttendanceTracked(false);
+        employeeRepository.save(employee1);
+
+        Employee partialUpdate = Employee.builder().phoneNumber("+91-9999999999").build();
+        partialUpdate.setIsAttendanceTracked(null);
+        Employee updated = employeeService.updateEmployee(employee1.getId(), partialUpdate);
+        assertEquals("RBAC_BIO", updated.getBiometricName());
+        assertEquals(java.time.LocalTime.of(10, 45), updated.getLateArrivalAllowedUntil());
+        assertFalse(Boolean.TRUE.equals(updated.getIsAttendanceTracked()));
+
+        // 2. Role demotion via AuthService.updateUserRole clears ADMIN systemRole cleanly
+        User user1 = userRepository.findByEmail(employee1.getEmail()).orElseThrow();
+        authService.updateUserRole(user1.getId(), "ADMIN");
+        assertEquals("ADMIN", userRepository.findById(user1.getId()).orElseThrow().getSystemRole());
+        authService.updateUserRole(user1.getId(), "EMPLOYEE");
+        assertEquals("NONE", userRepository.findById(user1.getId()).orElseThrow().getSystemRole());
+        assertEquals("NONE", employeeRepository.findById(employee1.getId()).orElseThrow().getSystemRole());
+
+        // 3. PerformanceService rejects out-of-range score (outside 1..5)
+        var badReview = new com.example.hr_management_backend.features.performance.model.PerformanceReview(
+                null, employee1.getId(), "Q4-2026", 9, "Invalid score");
+        assertThrows(IllegalArgumentException.class, () -> performanceService.submitReview(badReview));
+
+        // 4. AttendanceController rejects manual check-in time override for regular EMPLOYEE
+        var empAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                employee1.getEmail(), null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE")));
+        try {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(empAuth);
+            assertThrows(AccessDeniedException.class, () ->
+                    attendanceController.checkIn(employee1.getId(), java.time.LocalTime.of(9, 55), empAuth));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
     }
 }

@@ -433,7 +433,14 @@ public class BannerServiceTest {
                 .expiryDate(now.plusDays(2))
                 .build(), "admin@company.com");
 
-        Long empId = 999L;
+        var emp999 = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("React")
+                .lastName("Tester")
+                .email("react999." + java.util.UUID.randomUUID() + "@company.com")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .build());
+        Long empId = emp999.getId();
 
         // 1. First tap: Add LIKE
         var summary1 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, empId);
@@ -473,8 +480,22 @@ public class BannerServiceTest {
                 .expiryDate(now.plusDays(2))
                 .build(), "admin@company.com");
 
-        Long emp1 = 101L;
-        Long emp2 = 102L;
+        var e1 = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("Batch")
+                .lastName("One")
+                .email("batch1." + java.util.UUID.randomUUID() + "@company.com")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .build());
+        var e2 = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("Batch")
+                .lastName("Two")
+                .email("batch2." + java.util.UUID.randomUUID() + "@company.com")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .build());
+        Long emp1 = e1.getId();
+        Long emp2 = e2.getId();
 
         // emp1 likes b1 and b2
         bannerService.toggleReaction(b1.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, emp1);
@@ -656,21 +677,29 @@ public class BannerServiceTest {
 
         BannerDto banner = bannerService.createBanner(request, "admin@company.com");
 
+        var idemEmp = employeeRepository.save(com.example.hr_management_backend.features.employees.model.Employee.builder()
+                .firstName("Idem")
+                .lastName("Tester")
+                .email("idem." + java.util.UUID.randomUUID() + "@company.com")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .build());
+
         // Action ADD invoked twice
-        var summary1 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, 101L, "ADD");
+        var summary1 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, idemEmp.getId(), "ADD");
         assertEquals(1L, summary1.getReactionCounts().get("LIKE"));
         assertTrue(summary1.getUserReactions().contains("LIKE"));
 
-        var summary2 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, 101L, "ADD");
+        var summary2 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, idemEmp.getId(), "ADD");
         assertEquals(1L, summary2.getReactionCounts().get("LIKE"));
         assertTrue(summary2.getUserReactions().contains("LIKE"));
 
         // Action REMOVE invoked twice
-        var summary3 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, 101L, "REMOVE");
+        var summary3 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, idemEmp.getId(), "REMOVE");
         assertEquals(0L, summary3.getReactionCounts().get("LIKE"));
         assertFalse(summary3.getUserReactions().contains("LIKE"));
 
-        var summary4 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, 101L, "REMOVE");
+        var summary4 = bannerService.toggleReaction(banner.getId(), com.example.hr_management_backend.features.banners.model.BannerReactionType.LIKE, idemEmp.getId(), "REMOVE");
         assertEquals(0L, summary4.getReactionCounts().get("LIKE"));
         assertFalse(summary4.getUserReactions().contains("LIKE"));
     }
@@ -868,6 +897,47 @@ public class BannerServiceTest {
 
         // Clean up
         outboxNotificationRepository.delete(notification);
+    }
+
+    @Test
+    @DisplayName("Regression: Overlapping future banner cap enforces 15 max and manual celebration banners survive midnight purge")
+    void testOverlappingFutureWindowCapAndManualCelebrationPreserved() {
+        LocalDateTime futureStart = LocalDateTime.now().plusDays(14);
+        LocalDateTime futureEnd = futureStart.plusDays(2);
+
+        for (int i = 1; i <= 15; i++) {
+            bannerService.createBanner(CreateBannerRequest.builder()
+                    .title("Future Window Banner " + i)
+                    .startDate(futureStart)
+                    .expiryDate(futureEnd)
+                    .isActive(true)
+                    .build(), "admin@company.com");
+        }
+
+        // 16th overlapping future banner in same window MUST be rejected
+        assertThrows(IllegalStateException.class, () ->
+                bannerService.createBanner(CreateBannerRequest.builder()
+                        .title("Future Window Overflow 16")
+                        .startDate(futureStart.plusHours(1))
+                        .expiryDate(futureEnd.minusHours(1))
+                        .isActive(true)
+                        .build(), "admin@company.com"));
+
+        // Manual HR celebration banner that has expired must NOT be wiped by system milestone purge
+        var manualExpired = bannerRepository.save(com.example.hr_management_backend.features.banners.model.Banner.builder()
+                .title("Manual Founder Appreciation")
+                .bannerType(com.example.hr_management_backend.features.banners.model.BannerType.CELEBRATION)
+                .celebrationType(com.example.hr_management_backend.features.banners.model.CelebrationType.ANNIVERSARY)
+                .category(BannerCategory.BIRTHDAY)
+                .startDate(LocalDateTime.now().minusDays(4))
+                .expiryDate(LocalDateTime.now().minusDays(1))
+                .createdById(1L)
+                .createdByEmail("hr@company.com")
+                .isActive(true)
+                .build());
+
+        bannerLifecycleService.purgeExpiredCelebrations(java.time.LocalDate.now());
+        assertTrue(bannerRepository.existsById(manualExpired.getId()));
     }
 }
 

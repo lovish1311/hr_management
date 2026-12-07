@@ -409,7 +409,8 @@ public class LeaveCarryoverAndAccrualTest {
     @Test
     @DisplayName("Bug Fix 3: Cancellation of Restricted Holiday restores restricted holiday balance, not casual")
     void testCancellationOfRestrictedHolidayDoesNotDeductCasual() {
-        int year = LocalDate.now().getYear();
+        LocalDate futureRhDate = LocalDate.now().plusDays(10);
+        int year = futureRhDate.getYear();
 
         LeaveBalance balance = LeaveBalance.builder()
                 .employeeId(testEmployee.getId())
@@ -424,8 +425,8 @@ public class LeaveCarryoverAndAccrualTest {
         com.example.hr_management_backend.features.leaves.model.LeaveRequest req = com.example.hr_management_backend.features.leaves.model.LeaveRequest.builder()
                 .employeeId(testEmployee.getId())
                 .leaveType("RESTRICTED_HOLIDAY")
-                .startDate(LocalDate.of(year, 4, 14))
-                .endDate(LocalDate.of(year, 4, 14))
+                .startDate(futureRhDate)
+                .endDate(futureRhDate)
                 .totalDays(1.0)
                 .status("APPROVED")
                 .build();
@@ -437,5 +438,38 @@ public class LeaveCarryoverAndAccrualTest {
         LeaveBalance reloaded = leaveBalanceRepository.findByEmployeeIdAndYear(testEmployee.getId(), year).orElseThrow();
         assertEquals(0.0, reloaded.getRestrictedHolidayUsed(), "Restricted holiday used must be refunded to 0.0");
         assertEquals(1.0, reloaded.getCasualLeaveUsed(), "Casual leave used must remain unchanged at 1.0");
+    }
+
+    @Test
+    @DisplayName("Regression: Post-expiry pending EL does not reduce CF remaining; cross-expiry EL cannot consume CF")
+    void testPostExpiryPendingDoesNotReduceCarriedForwardAndCrossExpiryDeduction() {
+        int year = LocalDate.now().getYear();
+        LocalDate expiry = LocalDate.of(year, 3, 31);
+
+        LeaveBalance balance = LeaveBalance.builder()
+                .employeeId(testEmployee.getId())
+                .year(year)
+                .earnedLeaveQuota(2.0)
+                .earnedLeaveUsed(0.0)
+                .carriedForwardLeaveQuota(5.0)
+                .carriedForwardLeaveUsed(0.0)
+                .carriedForwardExpiryDate(expiry)
+                .carriedForwardExpired(false)
+                .earnedLeavePending(2.0)
+                .earnedLeavePendingPreExpiry(0.0)
+                .earnedLeavePendingPostExpiry(2.0)
+                .build();
+
+        if (!LocalDate.now().isAfter(expiry)) {
+            assertEquals(5.0, balance.getCarriedForwardLeaveRemaining(),
+                    "Post-expiry pending EL must not reduce carried-forward balance");
+        }
+        assertEquals(0.0, balance.getCurrentYearEarnedLeaveRemaining(),
+                "Post-expiry pending EL must deduct from current-year quota");
+
+        // Cross-expiry range (March 30 to April 2) must draw strictly from current-year quota (2.0 < 3.0 -> fails)
+        balance.setCarriedForwardExpired(false);
+        assertThrows(IllegalStateException.class, () ->
+                leaveService.deductEarnedLeaveWithPriority(balance, 3.0, LocalDate.of(year, 3, 30), LocalDate.of(year, 4, 2)));
     }
 }

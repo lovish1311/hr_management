@@ -33,6 +33,7 @@ public class HolidayService {
     private final LeaveRequestRepository leaveRequestRepository;
     private final LeaveService leaveService;
     private final SettingsService settingsService;
+    private final com.example.hr_management_backend.features.employees.repository.EmployeeRepository employeeRepository;
 
     // ==========================================
     // ADMIN: Holiday List Management
@@ -227,7 +228,12 @@ public class HolidayService {
 
     @Transactional
     public EmployeeHolidayCalendarDto getEmployeeHolidayCalendar(Integer year, Long employeeId) {
-        List<Holiday> publishedHolidays = holidayRepository.findPublishedHolidaysByYear(year);
+        String applicableGroup = employeeId != null
+                ? employeeRepository.findById(employeeId)
+                        .map(com.example.hr_management_backend.features.employees.model.Employee::getDepartment)
+                        .orElse(null)
+                : null;
+        List<Holiday> publishedHolidays = holidayRepository.findPublishedHolidaysByYearForGroup(year, applicableGroup);
 
         // Fetch employee's existing leave requests for RESTRICTED_HOLIDAY in this year
         Map<LocalDate, LeaveRequest> rhRequestsByDate = new HashMap<>();

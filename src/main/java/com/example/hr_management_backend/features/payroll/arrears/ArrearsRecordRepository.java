@@ -11,4 +11,5 @@ public interface ArrearsRecordRepository extends JpaRepository<ArrearsRecord, Lo
     List<ArrearsRecord> findByEmployeeIdAndTargetMonthIgnoreCaseAndTargetYear(Long employeeId, String targetMonth, Integer targetYear);
     List<ArrearsRecord> findByEmployeeIdOrderByCreatedAtDesc(Long employeeId);
     boolean existsByEmployeeIdAndSourceMonthIgnoreCaseAndSourceYear(Long employeeId, String sourceMonth, Integer sourceYear);
+    List<ArrearsRecord> findByEmployeeIdAndSourceMonthIgnoreCaseAndSourceYear(Long employeeId, String sourceMonth, Integer sourceYear);
 }

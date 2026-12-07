@@ -54,4 +54,33 @@ public interface HolidayRepository extends JpaRepository<Holiday, Long> {
            "AND h.date = :date " +
            "AND h.holidayListId IN (SELECT hl.id FROM HolidayList hl WHERE hl.published = true AND hl.active = true)")
     Optional<Holiday> findActiveRestrictedHolidayOnDate(@Param("date") LocalDate date);
+
+    @Query("SELECT h FROM Holiday h WHERE h.active = true AND h.holidayListId IN " +
+           "(SELECT hl.id FROM HolidayList hl WHERE hl.year = :year AND hl.published = true AND hl.active = true " +
+           "AND (UPPER(TRIM(hl.applicableGroup)) = 'ALL' OR (:group IS NOT NULL AND :group <> '' AND UPPER(TRIM(hl.applicableGroup)) = UPPER(TRIM(:group))))) " +
+           "ORDER BY h.date ASC")
+    List<Holiday> findPublishedHolidaysByYearForGroup(@Param("year") Integer year, @Param("group") String group);
+
+    @Query("SELECT h FROM Holiday h WHERE h.active = true AND h.type = 'GENERAL' " +
+           "AND h.date BETWEEN :startDate AND :endDate " +
+           "AND h.holidayListId IN (SELECT hl.id FROM HolidayList hl WHERE hl.published = true AND hl.active = true " +
+           "AND (UPPER(TRIM(hl.applicableGroup)) = 'ALL' OR (:group IS NOT NULL AND :group <> '' AND UPPER(TRIM(hl.applicableGroup)) = UPPER(TRIM(:group)))))")
+    List<Holiday> findActiveGeneralHolidaysBetweenForGroup(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate, @Param("group") String group);
+
+    @Query("SELECT h, hl.applicableGroup FROM Holiday h JOIN HolidayList hl ON h.holidayListId = hl.id " +
+           "WHERE h.active = true AND h.type = 'GENERAL' AND hl.published = true AND hl.active = true " +
+           "AND h.date BETWEEN :startDate AND :endDate")
+    List<Object[]> findActiveGeneralHolidayWithGroupBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT h FROM Holiday h WHERE h.active = true AND h.type = 'GENERAL' " +
+           "AND h.date = :date " +
+           "AND h.holidayListId IN (SELECT hl.id FROM HolidayList hl WHERE hl.published = true AND hl.active = true " +
+           "AND (UPPER(TRIM(hl.applicableGroup)) = 'ALL' OR (:group IS NOT NULL AND :group <> '' AND UPPER(TRIM(hl.applicableGroup)) = UPPER(TRIM(:group)))))")
+    List<Holiday> findActiveGeneralHolidayOnDateForGroup(@Param("date") LocalDate date, @Param("group") String group);
+
+    @Query("SELECT h FROM Holiday h WHERE h.active = true AND h.type = 'RESTRICTED' " +
+           "AND h.date = :date " +
+           "AND h.holidayListId IN (SELECT hl.id FROM HolidayList hl WHERE hl.published = true AND hl.active = true " +
+           "AND (UPPER(TRIM(hl.applicableGroup)) = 'ALL' OR (:group IS NOT NULL AND :group <> '' AND UPPER(TRIM(hl.applicableGroup)) = UPPER(TRIM(:group)))))")
+    Optional<Holiday> findActiveRestrictedHolidayOnDateForGroup(@Param("date") LocalDate date, @Param("group") String group);
 }

@@ -92,14 +92,20 @@ public class LeaveConcurrencyTest {
         AtomicInteger successCount = new AtomicInteger();
         AtomicInteger exceptionCount = new AtomicInteger();
 
+        LocalDate nextMonday = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        LocalDate start = (nextMonday.plusDays(11).getYear() == year)
+                ? nextMonday
+                : LocalDate.of(year, 2, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        LocalDate end = start.plusDays(11); // Exactly 10 working weekdays (Mon..Fri x2)
+
         Runnable task = () -> {
             try {
                 latch.await(); // Synchronize start
                 LeaveRequest request = LeaveRequest.builder()
                         .employeeId(testEmployee.getId())
                         .leaveType("CASUAL")
-                        .startDate(LocalDate.now().plusDays(1))
-                        .endDate(LocalDate.now().plusDays(10)) // 10 days
+                        .startDate(start)
+                        .endDate(end)
                         .build();
                 leaveService.applyForLeave(request, testEmployee.getEmail());
                 successCount.incrementAndGet();

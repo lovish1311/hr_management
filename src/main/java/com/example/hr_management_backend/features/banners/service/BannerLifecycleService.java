@@ -152,7 +152,7 @@ public class BannerLifecycleService {
     @Transactional
     public void purgeExpiredCelebrations(LocalDate today) {
         LocalDateTime cutoff = today.atStartOfDay();
-        List<Banner> expiredCelebrations = bannerRepository.findByBannerTypeAndExpiryDateBefore(BannerType.CELEBRATION, cutoff);
+        List<Banner> expiredCelebrations = bannerRepository.findExpiredSystemCelebrations(cutoff);
 
         if (!expiredCelebrations.isEmpty()) {
             List<Long> bannerIds = expiredCelebrations.stream().map(Banner::getId).toList();

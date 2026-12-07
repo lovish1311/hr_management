@@ -59,10 +59,14 @@ public class LeaveSecurityTest {
     @WithMockUser(username = "emp1@company.com", roles = {"EMPLOYEE"})
     @DisplayName("Employee A cannot impersonate Employee B when applying for leave")
     void testEmployeeCannotImpersonate() {
+        LocalDate nextMon = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (nextMon.plusDays(1).getYear() != LocalDate.now().getYear()) {
+            nextMon = LocalDate.of(LocalDate.now().getYear(), 2, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        }
         LeaveRequest request = LeaveRequest.builder()
                 .employeeId(regularEmployee2.getId()) // TRYING TO IMPERSONATE EMP2
-                .startDate(LocalDate.now().plusDays(5))
-                .endDate(LocalDate.now().plusDays(6))
+                .startDate(nextMon)
+                .endDate(nextMon.plusDays(1))
                 .reason("Impersonation test")
                 .leaveType("CASUAL")
                 .build();

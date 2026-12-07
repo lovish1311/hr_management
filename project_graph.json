@@ -1,10 +1,11 @@
 {
   "version": "1.0.0",
-  "total_nodes": 218,
-  "total_edges": 387,
+  "total_nodes": 310,
+  "total_edges": 603,
   "features": [
     "attendance",
     "auth",
+    "banners",
     "core",
     "dashboard",
     "email",
@@ -12,8 +13,10 @@
     "games",
     "holidays",
     "leaves",
+    "notifications",
     "payroll",
     "performance",
+    "querybuilder",
     "recruitment",
     "scribbil",
     "settings",
@@ -31,9 +34,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "jakarta",
+        "org",
+        "EnableScheduling",
+        "Bean",
         "company",
-        "SpringBootApplication",
-        "Bean"
+        "SpringBootApplication"
       ],
       "dependencies": [
         "Employee",
@@ -68,9 +74,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "Bean",
+        "EnableScheduling",
         "EnableAsync",
-        "Configuration",
-        "Bean"
+        "Configuration"
       ],
       "dependencies": []
     },
@@ -86,8 +93,26 @@
       "base_endpoint": "",
       "annotations": [
         "Bean",
-        "Configuration",
-        "EnableCaching"
+        "EnableCaching",
+        "Configuration"
+      ],
+      "dependencies": []
+    },
+    "CloudinaryConfig": {
+      "id": "CloudinaryConfig",
+      "class": "CloudinaryConfig",
+      "package": "com.example.hr_management_backend.core.config",
+      "path": "src/main/java/com/example/hr_management_backend/core/config/CloudinaryConfig.java",
+      "feature": "core",
+      "layer": "config",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Slf4j",
+        "Bean",
+        "Value",
+        "Configuration"
       ],
       "dependencies": []
     },
@@ -102,11 +127,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
+        "org",
         "Component",
-        "Slf4j",
+        "RequiredArgsConstructor",
         "company",
-        "RequiredArgsConstructor"
+        "Slf4j",
+        "Override"
       ],
       "dependencies": [
         "Attendance",
@@ -136,6 +162,24 @@
       ],
       "dependencies": []
     },
+    "FirebaseConfig": {
+      "id": "FirebaseConfig",
+      "class": "FirebaseConfig",
+      "package": "com.example.hr_management_backend.core.config",
+      "path": "src/main/java/com/example/hr_management_backend/core/config/FirebaseConfig.java",
+      "feature": "core",
+      "layer": "config",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Slf4j",
+        "Bean",
+        "Value",
+        "Configuration"
+      ],
+      "dependencies": []
+    },
     "JacksonConfig": {
       "id": "JacksonConfig",
       "class": "JacksonConfig",
@@ -148,8 +192,8 @@
       "base_endpoint": "",
       "annotations": [
         "Primary",
-        "Configuration",
-        "Bean"
+        "Bean",
+        "Configuration"
       ],
       "dependencies": []
     },
@@ -164,8 +208,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "RestControllerAdvice",
-        "ExceptionHandler"
+        "ExceptionHandler",
+        "RestControllerAdvice"
       ],
       "dependencies": []
     },
@@ -195,9 +239,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
+        "org",
+        "RequiredArgsConstructor",
         "Override",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Employee",
@@ -219,9 +264,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
         "Component",
-        "NonNull"
+        "NonNull",
+        "Override"
       ],
       "dependencies": []
     },
@@ -237,8 +282,8 @@
       "base_endpoint": "",
       "annotations": [
         "Value",
-        "SuppressWarnings",
-        "Component"
+        "Component",
+        "SuppressWarnings"
       ],
       "dependencies": []
     },
@@ -253,12 +298,44 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "EnableWebSecurity",
+        "org",
         "EnableMethodSecurity",
         "RequiredArgsConstructor",
+        "Bean",
         "Configuration",
-        "Bean"
+        "EnableWebSecurity"
       ],
+      "dependencies": []
+    },
+    "UserPrincipal": {
+      "id": "UserPrincipal",
+      "class": "UserPrincipal",
+      "package": "com.example.hr_management_backend.core.security",
+      "path": "src/main/java/com/example/hr_management_backend/core/security/UserPrincipal.java",
+      "feature": "core",
+      "layer": "security",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Builder",
+        "Getter",
+        "Override"
+      ],
+      "dependencies": []
+    },
+    "TextFormatter": {
+      "id": "TextFormatter",
+      "class": "TextFormatter",
+      "package": "com.example.hr_management_backend.core.utils",
+      "path": "src/main/java/com/example/hr_management_backend/core/utils/TextFormatter.java",
+      "feature": "core",
+      "layer": "utils",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
       "dependencies": []
     },
     "AttendanceController": {
@@ -272,20 +349,20 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "DeleteMapping",
-        "RequestMapping",
-        "RequestParam",
-        "PathVariable",
-        "PostMapping",
-        "GetMapping",
+        "DateTimeFormat",
         "RequiredArgsConstructor",
-        "RestController"
+        "PostMapping",
+        "RestController",
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping"
       ],
       "dependencies": [
         "Attendance",
         "AttendanceCalendarDayDto",
-        "AttendanceService"
+        "AttendanceSecurity",
+        "AttendanceService",
+        "BiometricImportSummaryDto"
       ]
     },
     "AttendanceCalendarDayDto": {
@@ -299,10 +376,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -317,10 +394,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -335,10 +412,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -353,9 +430,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "RequiredArgsConstructor",
+        "org",
         "Component",
         "TransactionalEventListener",
+        "RequiredArgsConstructor",
         "Slf4j"
       ],
       "dependencies": [
@@ -375,11 +453,12 @@
       "table": "attendance",
       "base_endpoint": "",
       "annotations": [
-        "Index",
-        "Entity",
         "Table",
-        "Id",
-        "GeneratedValue"
+        "UniqueConstraint",
+        "Index",
+        "GeneratedValue",
+        "Entity",
+        "Id"
       ],
       "dependencies": []
     },
@@ -394,10 +473,31 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Repository"
+        "Repository",
+        "org"
       ],
       "dependencies": [
         "Attendance"
+      ]
+    },
+    "AttendanceSecurity": {
+      "id": "AttendanceSecurity",
+      "class": "AttendanceSecurity",
+      "package": "com.example.hr_management_backend.features.attendance.security",
+      "path": "src/main/java/com/example/hr_management_backend/features/attendance/security/AttendanceSecurity.java",
+      "feature": "attendance",
+      "layer": "security",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Component",
+        "company"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository"
       ]
     },
     "AttendanceService": {
@@ -411,10 +511,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "Transactional",
+        "RequiredArgsConstructor",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Attendance",
@@ -440,17 +540,17 @@
       "table": null,
       "base_endpoint": "/api/auth",
       "annotations": [
-        "CrossOrigin",
-        "Valid",
-        "RequestMapping",
-        "RequestBody",
-        "PreAuthorize",
-        "PatchMapping",
-        "PostMapping",
         "GetMapping",
-        "PathVariable",
+        "PatchMapping",
         "RequiredArgsConstructor",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "PreAuthorize",
+        "RequestMapping",
+        "Valid",
+        "CrossOrigin"
       ],
       "dependencies": [
         "AuthService",
@@ -460,6 +560,24 @@
         "UpdateRoleDto",
         "User"
       ]
+    },
+    "AccountStatusResponse": {
+      "id": "AccountStatusResponse",
+      "class": "AccountStatusResponse",
+      "package": "com.example.hr_management_backend.features.auth.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/auth/dto/AccountStatusResponse.java",
+      "feature": "auth",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
     },
     "ActivateAccountRequest": {
       "id": "ActivateAccountRequest",
@@ -473,8 +591,8 @@
       "base_endpoint": "",
       "annotations": [
         "Size",
-        "NotBlank",
-        "Data"
+        "Data",
+        "NotBlank"
       ],
       "dependencies": []
     },
@@ -489,9 +607,9 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NotBlank",
         "Email",
-        "Data"
+        "Data",
+        "NotBlank"
       ],
       "dependencies": []
     },
@@ -506,12 +624,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "AllArgsConstructor",
+        "Data",
         "NoArgsConstructor",
-        "Builder",
         "NotBlank",
         "Email",
-        "Data"
+        "AllArgsConstructor",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -526,10 +644,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -544,13 +662,13 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Size",
-        "AllArgsConstructor",
+        "Data",
         "NoArgsConstructor",
-        "Builder",
         "NotBlank",
         "Email",
-        "Data"
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -566,8 +684,8 @@
       "base_endpoint": "",
       "annotations": [
         "Size",
-        "NotBlank",
-        "Data"
+        "Data",
+        "NotBlank"
       ],
       "dependencies": []
     },
@@ -582,10 +700,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
         "AllArgsConstructor",
-        "NotBlank",
-        "Data"
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank"
       ],
       "dependencies": []
     },
@@ -600,16 +718,16 @@
       "table": "password_reset_tokens",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -624,16 +742,17 @@
       "table": "users",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
+        "com",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -648,16 +767,16 @@
       "table": "user_activation_tokens",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -673,10 +792,10 @@
       "base_endpoint": "",
       "annotations": [
         "Param",
-        "Modifying",
+        "org",
         "Query",
         "Repository",
-        "org"
+        "Modifying"
       ],
       "dependencies": [
         "PasswordResetToken"
@@ -748,11 +867,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
+        "org",
         "Service",
+        "RequiredArgsConstructor",
         "Transactional",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Override"
       ],
       "dependencies": [
         "EmailOutboxService",
@@ -764,6 +884,7 @@
         "PasswordResetToken",
         "PasswordResetTokenRepository",
         "RegisterRequest",
+        "TextFormatter",
         "User",
         "UserActivationToken",
         "UserActivationTokenRepository",
@@ -781,10 +902,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "EnableWebSocket",
         "RequiredArgsConstructor",
         "Configuration",
-        "Override",
-        "EnableWebSocket"
+        "Value",
+        "Override"
       ],
       "dependencies": []
     },
@@ -800,9 +922,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
         "Slf4j",
-        "Component"
+        "Component",
+        "Override"
       ],
       "dependencies": []
     },
@@ -812,6 +934,699 @@
       "package": "com.example.hr_management_backend.features.auth.websocket",
       "path": "src/main/java/com/example/hr_management_backend/features/auth/websocket/PermissionWebSocketSessionManager.java",
       "feature": "auth",
+      "layer": "websocket",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Slf4j",
+        "Component"
+      ],
+      "dependencies": []
+    },
+    "BannerCommentController": {
+      "id": "BannerCommentController",
+      "class": "BannerCommentController",
+      "package": "com.example.hr_management_backend.features.banners.controller",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/controller/BannerCommentController.java",
+      "feature": "banners",
+      "layer": "controller",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "/api/v1/banners",
+      "annotations": [
+        "GetMapping",
+        "Slf4j",
+        "RequiredArgsConstructor",
+        "RequestBody",
+        "AuthenticationPrincipal",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "RequestParam",
+        "RequestMapping",
+        "Valid"
+      ],
+      "dependencies": [
+        "BannerCommentDto",
+        "BannerCommentService",
+        "BannerCommentThreadDto",
+        "BannerReactionType",
+        "CreateCommentRequest",
+        "Employee",
+        "EmployeeRepository",
+        "UserPrincipal"
+      ]
+    },
+    "BannerController": {
+      "id": "BannerController",
+      "class": "BannerController",
+      "package": "com.example.hr_management_backend.features.banners.controller",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/controller/BannerController.java",
+      "feature": "banners",
+      "layer": "controller",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "/api/v1/banners",
+      "annotations": [
+        "GetMapping",
+        "Slf4j",
+        "RequiredArgsConstructor",
+        "AuthenticationPrincipal",
+        "RestController",
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping"
+      ],
+      "dependencies": [
+        "BannerImageStorageService",
+        "BannerReactionType",
+        "BannerService",
+        "BannerType",
+        "CelebrationType",
+        "Employee",
+        "EmployeeRepository",
+        "UserPrincipal"
+      ]
+    },
+    "BannerCommentDto": {
+      "id": "BannerCommentDto",
+      "class": "BannerCommentDto",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/BannerCommentDto.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "BannerCommentThreadDto": {
+      "id": "BannerCommentThreadDto",
+      "class": "BannerCommentThreadDto",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/BannerCommentThreadDto.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "BannerDto": {
+      "id": "BannerDto",
+      "class": "BannerDto",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/BannerDto.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": [
+        "BannerCategory",
+        "BannerType",
+        "CelebrationType"
+      ]
+    },
+    "BannerReactionSummaryDto": {
+      "id": "BannerReactionSummaryDto",
+      "class": "BannerReactionSummaryDto",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/BannerReactionSummaryDto.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "CreateBannerRequest": {
+      "id": "CreateBannerRequest",
+      "class": "CreateBannerRequest",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/CreateBannerRequest.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank",
+        "NotNull",
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
+      ],
+      "dependencies": [
+        "BannerCategory"
+      ]
+    },
+    "CreateCommentRequest": {
+      "id": "CreateCommentRequest",
+      "class": "CreateCommentRequest",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/CreateCommentRequest.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank",
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "MilestoneEmployeeDto": {
+      "id": "MilestoneEmployeeDto",
+      "class": "MilestoneEmployeeDto",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/MilestoneEmployeeDto.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "UpdateBannerRequest": {
+      "id": "UpdateBannerRequest",
+      "class": "UpdateBannerRequest",
+      "package": "com.example.hr_management_backend.features.banners.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/dto/UpdateBannerRequest.java",
+      "feature": "banners",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank",
+        "NotNull",
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
+      ],
+      "dependencies": [
+        "BannerCategory"
+      ]
+    },
+    "Banner": {
+      "id": "Banner",
+      "class": "Banner",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/Banner.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": "banners",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Enumerated",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "BannerCategory": {
+      "id": "BannerCategory",
+      "class": "BannerCategory",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerCategory.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "BannerComment": {
+      "id": "BannerComment",
+      "class": "BannerComment",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerComment.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": "banner_comments",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "BannerCommentReaction": {
+      "id": "BannerCommentReaction",
+      "class": "BannerCommentReaction",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerCommentReaction.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": "banner_comment_reactions",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Enumerated",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "BannerReaction": {
+      "id": "BannerReaction",
+      "class": "BannerReaction",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerReaction.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": "banner_reactions",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Enumerated",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "BannerReactionType": {
+      "id": "BannerReactionType",
+      "class": "BannerReactionType",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerReactionType.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "BannerType": {
+      "id": "BannerType",
+      "class": "BannerType",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/BannerType.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "CelebrationType": {
+      "id": "CelebrationType",
+      "class": "CelebrationType",
+      "package": "com.example.hr_management_backend.features.banners.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/model/CelebrationType.java",
+      "feature": "banners",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "BannerCommentReactionRepository": {
+      "id": "BannerCommentReactionRepository",
+      "class": "BannerCommentReactionRepository",
+      "package": "com.example.hr_management_backend.features.banners.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/repository/BannerCommentReactionRepository.java",
+      "feature": "banners",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param",
+        "Modifying"
+      ],
+      "dependencies": [
+        "BannerCommentReaction",
+        "BannerReactionType"
+      ]
+    },
+    "BannerCommentRepository": {
+      "id": "BannerCommentRepository",
+      "class": "BannerCommentRepository",
+      "package": "com.example.hr_management_backend.features.banners.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/repository/BannerCommentRepository.java",
+      "feature": "banners",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param",
+        "Modifying"
+      ],
+      "dependencies": [
+        "BannerComment"
+      ]
+    },
+    "BannerReactionCountProjection": {
+      "id": "BannerReactionCountProjection",
+      "class": "BannerReactionCountProjection",
+      "package": "com.example.hr_management_backend.features.banners.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/repository/BannerReactionCountProjection.java",
+      "feature": "banners",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": [
+        "BannerReactionType"
+      ]
+    },
+    "BannerReactionRepository": {
+      "id": "BannerReactionRepository",
+      "class": "BannerReactionRepository",
+      "package": "com.example.hr_management_backend.features.banners.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/repository/BannerReactionRepository.java",
+      "feature": "banners",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param",
+        "Modifying"
+      ],
+      "dependencies": [
+        "BannerReaction",
+        "BannerReactionType"
+      ]
+    },
+    "BannerRepository": {
+      "id": "BannerRepository",
+      "class": "BannerRepository",
+      "package": "com.example.hr_management_backend.features.banners.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/repository/BannerRepository.java",
+      "feature": "banners",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param",
+        "company"
+      ],
+      "dependencies": [
+        "Banner"
+      ]
+    },
+    "BannerCommentService": {
+      "id": "BannerCommentService",
+      "class": "BannerCommentService",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerCommentService.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "param",
+        "return"
+      ],
+      "dependencies": [
+        "BannerCommentDto",
+        "BannerCommentThreadDto",
+        "BannerReactionType",
+        "CreateCommentRequest"
+      ]
+    },
+    "BannerCommentServiceImpl": {
+      "id": "BannerCommentServiceImpl",
+      "class": "BannerCommentServiceImpl",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerCommentServiceImpl.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "RequiredArgsConstructor",
+        "Transactional",
+        "Slf4j",
+        "Override"
+      ],
+      "dependencies": [
+        "Banner",
+        "BannerComment",
+        "BannerCommentDto",
+        "BannerCommentReaction",
+        "BannerCommentReactionRepository",
+        "BannerCommentRepository",
+        "BannerCommentThreadDto",
+        "BannerCommentWebSocketSessionManager",
+        "BannerReactionType",
+        "BannerRepository",
+        "CreateCommentRequest",
+        "Employee",
+        "EmployeeRepository",
+        "ResourceNotFoundException"
+      ]
+    },
+    "BannerImageStorageService": {
+      "id": "BannerImageStorageService",
+      "class": "BannerImageStorageService",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerImageStorageService.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "Autowired",
+        "SuppressWarnings",
+        "PostConstruct",
+        "Slf4j",
+        "Value"
+      ],
+      "dependencies": [
+        "ResourceNotFoundException"
+      ]
+    },
+    "BannerLifecycleService": {
+      "id": "BannerLifecycleService",
+      "class": "BannerLifecycleService",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerLifecycleService.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Override",
+        "Service",
+        "RequiredArgsConstructor",
+        "Transactional",
+        "Scheduled",
+        "Slf4j",
+        "company"
+      ],
+      "dependencies": [
+        "Banner",
+        "BannerCategory",
+        "BannerCommentReactionRepository",
+        "BannerCommentRepository",
+        "BannerReactionRepository",
+        "BannerRepository",
+        "BannerType",
+        "CelebrationType",
+        "Employee",
+        "EmployeeRepository",
+        "OutboxNotificationRepository"
+      ]
+    },
+    "BannerService": {
+      "id": "BannerService",
+      "class": "BannerService",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerService.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": [
+        "BannerDto",
+        "BannerReactionSummaryDto",
+        "BannerReactionType",
+        "BannerType",
+        "CelebrationType",
+        "CreateBannerRequest",
+        "UpdateBannerRequest"
+      ]
+    },
+    "BannerServiceImpl": {
+      "id": "BannerServiceImpl",
+      "class": "BannerServiceImpl",
+      "package": "com.example.hr_management_backend.features.banners.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/service/BannerServiceImpl.java",
+      "feature": "banners",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Cacheable",
+        "Service",
+        "RequiredArgsConstructor",
+        "Autowired",
+        "Lazy",
+        "Transactional",
+        "Slf4j",
+        "Override"
+      ],
+      "dependencies": [
+        "BannerDto",
+        "BannerReactionCountProjection",
+        "BannerReactionRepository",
+        "BannerReactionSummaryDto",
+        "BannerRepository",
+        "Employee",
+        "EmployeeRepository",
+        "OutboxNotificationService",
+        "PushNotificationService",
+        "ResourceNotFoundException"
+      ]
+    },
+    "BannerCommentWebSocketConfig": {
+      "id": "BannerCommentWebSocketConfig",
+      "class": "BannerCommentWebSocketConfig",
+      "package": "com.example.hr_management_backend.features.banners.websocket",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/websocket/BannerCommentWebSocketConfig.java",
+      "feature": "banners",
+      "layer": "websocket",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "EnableWebSocket",
+        "RequiredArgsConstructor",
+        "Configuration",
+        "Value",
+        "Override"
+      ],
+      "dependencies": []
+    },
+    "BannerCommentWebSocketHandler": {
+      "id": "BannerCommentWebSocketHandler",
+      "class": "BannerCommentWebSocketHandler",
+      "package": "com.example.hr_management_backend.features.banners.websocket",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/websocket/BannerCommentWebSocketHandler.java",
+      "feature": "banners",
+      "layer": "websocket",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Slf4j",
+        "Component",
+        "Override"
+      ],
+      "dependencies": []
+    },
+    "BannerCommentWebSocketSessionManager": {
+      "id": "BannerCommentWebSocketSessionManager",
+      "class": "BannerCommentWebSocketSessionManager",
+      "package": "com.example.hr_management_backend.features.banners.websocket",
+      "path": "src/main/java/com/example/hr_management_backend/features/banners/websocket/BannerCommentWebSocketSessionManager.java",
+      "feature": "banners",
       "layer": "websocket",
       "is_test": false,
       "table": null,
@@ -834,10 +1649,9 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
         "GetMapping",
         "RequiredArgsConstructor",
+        "RequestMapping",
         "RestController"
       ],
       "dependencies": [
@@ -856,10 +1670,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -889,11 +1703,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
+        "org",
         "Service",
+        "RequiredArgsConstructor",
         "Slf4j",
         "Qualifier",
-        "RequiredArgsConstructor"
+        "Override"
       ],
       "dependencies": [
         "AttendanceRepository",
@@ -913,13 +1728,13 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Value",
-        "AllArgsConstructor",
+        "Data",
         "Component",
-        "grootsoftwares",
         "NoArgsConstructor",
+        "AllArgsConstructor",
+        "grootsoftwares",
         "Slf4j",
-        "Data"
+        "Value"
       ],
       "dependencies": []
     },
@@ -934,16 +1749,16 @@
       "table": "email_outbox",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -959,10 +1774,10 @@
       "base_endpoint": "",
       "annotations": [
         "Param",
-        "Modifying",
+        "org",
         "Query",
         "Repository",
-        "org"
+        "Modifying"
       ],
       "dependencies": [
         "EmailOutbox"
@@ -979,11 +1794,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
         "Service",
+        "RequiredArgsConstructor",
         "Transactional",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Override"
       ],
       "dependencies": [
         "EmailOutbox",
@@ -1001,10 +1816,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
-        "Slf4j",
+        "Scheduled",
         "Async",
-        "Scheduled"
+        "Slf4j",
+        "Service"
       ],
       "dependencies": [
         "EmailOutbox",
@@ -1023,16 +1838,16 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "RequestBody",
-        "PreAuthorize",
-        "RequestParam",
-        "PathVariable",
-        "PostMapping",
         "GetMapping",
         "RequiredArgsConstructor",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping",
+        "CrossOrigin"
       ],
       "dependencies": [
         "AssignManagerDto",
@@ -1041,6 +1856,32 @@
         "EmployeeService",
         "EmployeeSummaryDto",
         "StarredPeerRepository"
+      ]
+    },
+    "EmployeeLifecycleController": {
+      "id": "EmployeeLifecycleController",
+      "class": "EmployeeLifecycleController",
+      "package": "com.example.hr_management_backend.features.employees.controller",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/controller/EmployeeLifecycleController.java",
+      "feature": "employees",
+      "layer": "controller",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "/api/v1/employees",
+      "annotations": [
+        "Slf4j",
+        "RequiredArgsConstructor",
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "PreAuthorize",
+        "RequestMapping",
+        "Valid"
+      ],
+      "dependencies": [
+        "EmployeeDetailDto",
+        "EmployeeLifecycleService"
       ]
     },
     "AssignManagerDto": {
@@ -1054,10 +1895,9 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
         "AllArgsConstructor",
-        "NotNull",
-        "Data"
+        "Data",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1072,10 +1912,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1090,10 +1930,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1108,10 +1948,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1126,10 +1966,146 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "ConfirmProbationRequest": {
+      "id": "ConfirmProbationRequest",
+      "class": "ConfirmProbationRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ConfirmProbationRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "ExtendNoticeRequest": {
+      "id": "ExtendNoticeRequest",
+      "class": "ExtendNoticeRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendNoticeRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "Max",
+        "NotBlank",
+        "AllArgsConstructor",
+        "Builder",
+        "Min"
+      ],
+      "dependencies": []
+    },
+    "ExtendProbationRequest": {
+      "id": "ExtendProbationRequest",
+      "class": "ExtendProbationRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/ExtendProbationRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "Max",
+        "NotBlank",
+        "AllArgsConstructor",
+        "Builder",
+        "Min"
+      ],
+      "dependencies": []
+    },
+    "InitiateResignationRequest": {
+      "id": "InitiateResignationRequest",
+      "class": "InitiateResignationRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/InitiateResignationRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "AllArgsConstructor",
+        "Builder",
+        "Min"
+      ],
+      "dependencies": []
+    },
+    "LifecycleAuditSummaryDto": {
+      "id": "LifecycleAuditSummaryDto",
+      "class": "LifecycleAuditSummaryDto",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/LifecycleAuditSummaryDto.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": [
+        "EmployeeSummaryDto"
+      ]
+    },
+    "RelieveEmployeeRequest": {
+      "id": "RelieveEmployeeRequest",
+      "class": "RelieveEmployeeRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RelieveEmployeeRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "RetractResignationRequest": {
+      "id": "RetractResignationRequest",
+      "class": "RetractResignationRequest",
+      "package": "com.example.hr_management_backend.features.employees.dto.lifecycle",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/dto/lifecycle/RetractResignationRequest.java",
+      "feature": "employees",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank",
+        "AllArgsConstructor",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1144,16 +2120,16 @@
       "table": "employees",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1168,17 +2144,17 @@
       "table": "employee_authorities",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1193,16 +2169,16 @@
       "table": "starred_peers",
       "base_endpoint": "",
       "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "UniqueConstraint",
         "Column",
         "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Entity",
-        "Table",
-        "Id",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1218,10 +2194,10 @@
       "base_endpoint": "",
       "annotations": [
         "Param",
-        "Modifying",
-        "Transactional",
         "Query",
-        "Repository"
+        "Repository",
+        "Modifying",
+        "Transactional"
       ],
       "dependencies": [
         "EmployeeAuthority"
@@ -1240,9 +2216,9 @@
       "annotations": [
         "Param",
         "EntityGraph",
+        "org",
         "Query",
-        "Repository",
-        "org"
+        "Repository"
       ],
       "dependencies": [
         "Employee"
@@ -1263,6 +2239,79 @@
       ],
       "dependencies": [
         "StarredPeer"
+      ]
+    },
+    "AvatarStorageService": {
+      "id": "AvatarStorageService",
+      "class": "AvatarStorageService",
+      "package": "com.example.hr_management_backend.features.employees.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/service/AvatarStorageService.java",
+      "feature": "employees",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "org",
+        "Service",
+        "Autowired",
+        "Transactional",
+        "SuppressWarnings",
+        "PostConstruct",
+        "Slf4j",
+        "Value"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository",
+        "ResourceNotFoundException"
+      ]
+    },
+    "EmployeeLifecycleService": {
+      "id": "EmployeeLifecycleService",
+      "class": "EmployeeLifecycleService",
+      "package": "com.example.hr_management_backend.features.employees.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleService.java",
+      "feature": "employees",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": [
+        "EmployeeDetailDto"
+      ]
+    },
+    "EmployeeLifecycleServiceImpl": {
+      "id": "EmployeeLifecycleServiceImpl",
+      "class": "EmployeeLifecycleServiceImpl",
+      "package": "com.example.hr_management_backend.features.employees.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceImpl.java",
+      "feature": "employees",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "RequiredArgsConstructor",
+        "CacheEvict",
+        "Transactional",
+        "Slf4j",
+        "Override"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeDetailDto",
+        "EmployeeRepository",
+        "EmployeeSummaryDto",
+        "JwtUtils",
+        "PermissionWebSocketSessionManager",
+        "ResourceNotFoundException",
+        "SalaryStructure",
+        "SalaryStructureRepository",
+        "UserActivationTokenRepository",
+        "UserRepository"
       ]
     },
     "EmployeeService": {
@@ -1293,14 +2342,14 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
+        "org",
         "Cacheable",
         "Service",
         "RequiredArgsConstructor",
+        "CacheEvict",
         "Transactional",
         "Slf4j",
-        "org",
-        "CacheEvict"
+        "Override"
       ],
       "dependencies": [
         "Attendance",
@@ -1316,9 +2365,33 @@
         "LeaveBalanceRepository",
         "LeaveRequestRepository",
         "ResourceNotFoundException",
+        "TextFormatter",
         "User",
         "UserActivationTokenRepository",
         "UserRepository"
+      ]
+    },
+    "LifecycleSchedulerService": {
+      "id": "LifecycleSchedulerService",
+      "class": "LifecycleSchedulerService",
+      "package": "com.example.hr_management_backend.features.employees.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/employees/service/LifecycleSchedulerService.java",
+      "feature": "employees",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "RequiredArgsConstructor",
+        "Transactional",
+        "Scheduled",
+        "Slf4j"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository",
+        "OutboxNotificationService"
       ]
     },
     "GameController": {
@@ -1332,14 +2405,14 @@
       "table": null,
       "base_endpoint": "/api/games",
       "annotations": [
-        "RequestMapping",
+        "GetMapping",
+        "PatchMapping",
+        "RequiredArgsConstructor",
+        "PathVariable",
+        "RestController",
         "PreAuthorize",
         "RequestParam",
-        "PathVariable",
-        "PatchMapping",
-        "GetMapping",
-        "RequiredArgsConstructor",
-        "RestController"
+        "RequestMapping"
       ],
       "dependencies": [
         "CompanyGame",
@@ -1357,15 +2430,15 @@
       "table": "company_games",
       "base_endpoint": "",
       "annotations": [
+        "Setter",
+        "NoArgsConstructor",
+        "Table",
+        "Getter",
         "Column",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
         "Entity",
-        "Getter",
-        "Table",
-        "Setter",
-        "Id"
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1412,12 +2485,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
         "Service",
-        "Transactional",
-        "Slf4j",
         "RequiredArgsConstructor",
-        "PostConstruct"
+        "Transactional",
+        "PostConstruct",
+        "Slf4j",
+        "Override"
       ],
       "dependencies": [
         "CompanyGame",
@@ -1435,15 +2508,15 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "PreAuthorize",
-        "Slf4j",
-        "RequestParam",
-        "PathVariable",
         "GetMapping",
+        "Slf4j",
         "RequiredArgsConstructor",
-        "RestController"
+        "PathVariable",
+        "RestController",
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping",
+        "CrossOrigin"
       ],
       "dependencies": [
         "AuthService",
@@ -1466,10 +2539,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1484,10 +2557,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1502,10 +2575,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1520,17 +2593,17 @@
       "table": "holidays",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1545,17 +2618,17 @@
       "table": "holiday_lists",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1588,8 +2661,8 @@
       "base_endpoint": "",
       "annotations": [
         "Repository",
-        "Param",
-        "Query"
+        "Query",
+        "Param"
       ],
       "dependencies": [
         "Holiday"
@@ -1607,10 +2680,10 @@
       "base_endpoint": "",
       "annotations": [
         "Service",
-        "Transactional",
-        "Slf4j",
         "RequiredArgsConstructor",
-        "CacheEvict"
+        "CacheEvict",
+        "Transactional",
+        "Slf4j"
       ],
       "dependencies": [
         "EmployeeHolidayCalendarDto",
@@ -1638,17 +2711,17 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "RequestBody",
-        "PreAuthorize",
-        "RequestParam",
-        "PathVariable",
-        "PostMapping",
         "GetMapping",
         "RequiredArgsConstructor",
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
         "RestController",
-        "PutMapping"
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping",
+        "PutMapping",
+        "CrossOrigin"
       ],
       "dependencies": [
         "LeaveBalance",
@@ -1667,10 +2740,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -1685,8 +2758,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Getter",
-        "AllArgsConstructor"
+        "AllArgsConstructor",
+        "Getter"
       ],
       "dependencies": []
     },
@@ -1701,8 +2774,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Getter",
-        "AllArgsConstructor"
+        "AllArgsConstructor",
+        "Getter"
       ],
       "dependencies": []
     },
@@ -1717,16 +2790,16 @@
       "table": "employee_leave_quotas",
       "base_endpoint": "",
       "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "UniqueConstraint",
         "Column",
         "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Entity",
-        "Table",
-        "Id",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1741,16 +2814,16 @@
       "table": "leave_balances",
       "base_endpoint": "",
       "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "UniqueConstraint",
         "Column",
         "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Entity",
-        "Table",
-        "Id",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -1765,18 +2838,31 @@
       "table": "leave_requests",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Version",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Version",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
+      "dependencies": []
+    },
+    "LeaveTypeCanonical": {
+      "id": "LeaveTypeCanonical",
+      "class": "LeaveTypeCanonical",
+      "package": "com.example.hr_management_backend.features.leaves.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/leaves/model/LeaveTypeCanonical.java",
+      "feature": "leaves",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
       "dependencies": []
     },
     "LeavePolicyEngine": {
@@ -1791,8 +2877,8 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Component",
-        "Slf4j"
+        "Slf4j",
+        "Component"
       ],
       "dependencies": [
         "Employee",
@@ -1826,9 +2912,9 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
+        "Slf4j",
         "Component",
-        "Slf4j"
+        "Override"
       ],
       "dependencies": [
         "Employee",
@@ -1848,9 +2934,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
+        "Slf4j",
         "Component",
-        "Slf4j"
+        "Override"
       ],
       "dependencies": [
         "Employee",
@@ -1859,6 +2945,27 @@
         "LeavePolicyRule",
         "LeaveRequest",
         "LeaveRequestRepository"
+      ]
+    },
+    "LifecycleLeavePolicyRule": {
+      "id": "LifecycleLeavePolicyRule",
+      "class": "LifecycleLeavePolicyRule",
+      "package": "com.example.hr_management_backend.features.leaves.policy.rules",
+      "path": "src/main/java/com/example/hr_management_backend/features/leaves/policy/rules/LifecycleLeavePolicyRule.java",
+      "feature": "leaves",
+      "layer": "policy",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Slf4j",
+        "Component",
+        "Override"
+      ],
+      "dependencies": [
+        "Employee",
+        "LeavePolicyRule",
+        "LeaveRequest"
       ]
     },
     "QuotaValidationRule": {
@@ -1873,9 +2980,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
+        "Slf4j",
         "Component",
-        "Slf4j"
+        "Override"
       ],
       "dependencies": [
         "Employee",
@@ -1898,11 +3005,13 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
-        "Component"
+        "Slf4j",
+        "Component",
+        "Override"
       ],
       "dependencies": [
         "Employee",
+        "LeavePolicyRule",
         "LeaveRequest",
         "LeaveRequestRepository"
       ]
@@ -1919,9 +3028,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
+        "Slf4j",
         "Component",
-        "Slf4j"
+        "Override"
       ],
       "dependencies": [
         "Employee",
@@ -1941,7 +3050,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Repository"
+        "Repository",
+        "Query",
+        "Lock",
+        "Param"
       ],
       "dependencies": [
         "EmployeeLeaveQuota"
@@ -1958,10 +3070,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Lock",
         "Repository",
-        "Param",
-        "Query"
+        "Query",
+        "Lock",
+        "Param"
       ],
       "dependencies": [
         "LeaveBalance"
@@ -1979,8 +3091,8 @@
       "base_endpoint": "",
       "annotations": [
         "Repository",
-        "Param",
-        "Query"
+        "Query",
+        "Param"
       ],
       "dependencies": [
         "LeaveRequest"
@@ -1998,10 +3110,10 @@
       "base_endpoint": "",
       "annotations": [
         "Service",
-        "Slf4j",
-        "return",
         "RequiredArgsConstructor",
-        "param"
+        "param",
+        "return",
+        "Slf4j"
       ],
       "dependencies": [
         "Employee",
@@ -2020,11 +3132,11 @@
       "base_endpoint": "",
       "annotations": [
         "Service",
-        "Transactional",
-        "Slf4j",
-        "Scheduled",
         "RequiredArgsConstructor",
-        "CacheEvict"
+        "CacheEvict",
+        "Transactional",
+        "Scheduled",
+        "Slf4j"
       ],
       "dependencies": [
         "Employee",
@@ -2046,11 +3158,11 @@
       "base_endpoint": "",
       "annotations": [
         "Service",
+        "RequiredArgsConstructor",
+        "CacheEvict",
         "Transactional",
         "Slf4j",
-        "company",
-        "RequiredArgsConstructor",
-        "CacheEvict"
+        "company"
       ],
       "dependencies": [
         "Attendance",
@@ -2066,7 +3178,227 @@
         "LeaveRequestDto",
         "LeaveRequestRepository",
         "LeaveWithdrawnEvent",
-        "SettingsService"
+        "SettingsService",
+        "TextFormatter"
+      ]
+    },
+    "DeviceTokenController": {
+      "id": "DeviceTokenController",
+      "class": "DeviceTokenController",
+      "package": "com.example.hr_management_backend.features.notifications.controller",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/controller/DeviceTokenController.java",
+      "feature": "notifications",
+      "layer": "controller",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "/api/v1/notifications/devices",
+      "annotations": [
+        "Slf4j",
+        "RequiredArgsConstructor",
+        "RequestBody",
+        "PostMapping",
+        "AuthenticationPrincipal",
+        "RestController",
+        "DeleteMapping",
+        "RequestParam",
+        "RequestMapping",
+        "Valid"
+      ],
+      "dependencies": [
+        "PushNotificationService",
+        "RegisterDeviceTokenRequest",
+        "UserPrincipal"
+      ]
+    },
+    "RegisterDeviceTokenRequest": {
+      "id": "RegisterDeviceTokenRequest",
+      "class": "RegisterDeviceTokenRequest",
+      "package": "com.example.hr_management_backend.features.notifications.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/dto/RegisterDeviceTokenRequest.java",
+      "feature": "notifications",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Setter",
+        "NoArgsConstructor",
+        "Getter",
+        "NotBlank",
+        "NotNull",
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
+      ],
+      "dependencies": [
+        "DeviceType"
+      ]
+    },
+    "DeviceToken": {
+      "id": "DeviceToken",
+      "class": "DeviceToken",
+      "package": "com.example.hr_management_backend.features.notifications.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/model/DeviceToken.java",
+      "feature": "notifications",
+      "layer": "model",
+      "is_test": false,
+      "table": "device_tokens",
+      "base_endpoint": "",
+      "annotations": [
+        "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Enumerated",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "DeviceType": {
+      "id": "DeviceType",
+      "class": "DeviceType",
+      "package": "com.example.hr_management_backend.features.notifications.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/model/DeviceType.java",
+      "feature": "notifications",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "OutboxNotification": {
+      "id": "OutboxNotification",
+      "class": "OutboxNotification",
+      "package": "com.example.hr_management_backend.features.notifications.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/model/OutboxNotification.java",
+      "feature": "notifications",
+      "layer": "model",
+      "is_test": false,
+      "table": "outbox_notifications",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Enumerated",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "OutboxStatus": {
+      "id": "OutboxStatus",
+      "class": "OutboxStatus",
+      "package": "com.example.hr_management_backend.features.notifications.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/model/OutboxStatus.java",
+      "feature": "notifications",
+      "layer": "model",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [],
+      "dependencies": []
+    },
+    "DeviceTokenRepository": {
+      "id": "DeviceTokenRepository",
+      "class": "DeviceTokenRepository",
+      "package": "com.example.hr_management_backend.features.notifications.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/repository/DeviceTokenRepository.java",
+      "feature": "notifications",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param",
+        "Modifying"
+      ],
+      "dependencies": [
+        "DeviceToken"
+      ]
+    },
+    "OutboxNotificationRepository": {
+      "id": "OutboxNotificationRepository",
+      "class": "OutboxNotificationRepository",
+      "package": "com.example.hr_management_backend.features.notifications.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/repository/OutboxNotificationRepository.java",
+      "feature": "notifications",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Param",
+        "Query",
+        "Repository",
+        "Modifying",
+        "Transactional"
+      ],
+      "dependencies": [
+        "OutboxNotification",
+        "OutboxStatus"
+      ]
+    },
+    "OutboxNotificationService": {
+      "id": "OutboxNotificationService",
+      "class": "OutboxNotificationService",
+      "package": "com.example.hr_management_backend.features.notifications.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/service/OutboxNotificationService.java",
+      "feature": "notifications",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "RequiredArgsConstructor",
+        "Scheduled",
+        "Transactional",
+        "Slf4j"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository",
+        "OutboxNotification",
+        "OutboxNotificationRepository",
+        "OutboxStatus"
+      ]
+    },
+    "PushNotificationService": {
+      "id": "PushNotificationService",
+      "class": "PushNotificationService",
+      "package": "com.example.hr_management_backend.features.notifications.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/notifications/service/PushNotificationService.java",
+      "feature": "notifications",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service",
+        "RequiredArgsConstructor",
+        "Autowired",
+        "Transactional",
+        "Slf4j"
+      ],
+      "dependencies": [
+        "DeviceToken",
+        "DeviceTokenRepository",
+        "RegisterDeviceTokenRequest"
       ]
     },
     "ArrearsDto": {
@@ -2080,10 +3412,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "DecimalMin",
+        "Data",
         "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2098,16 +3431,16 @@
       "table": "payroll_arrears",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2137,10 +3470,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "Transactional",
+        "RequiredArgsConstructor",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Employee",
@@ -2163,10 +3496,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "Transactional",
+        "RequiredArgsConstructor",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Employee",
@@ -2187,15 +3520,16 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "RequestBody",
-        "PreAuthorize",
-        "PathVariable",
-        "PostMapping",
+        "jakarta",
         "GetMapping",
+        "payrollSecurity",
         "RequiredArgsConstructor",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "PreAuthorize",
+        "RequestMapping"
       ],
       "dependencies": [
         "ArrearsDto",
@@ -2219,10 +3553,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "DecimalMin",
+        "Data",
         "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2237,10 +3572,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": [
         "PayrollStatus"
@@ -2257,10 +3592,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2275,10 +3610,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "DecimalMin",
+        "Data",
         "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2293,17 +3629,17 @@
       "table": "monthly_payroll_inputs",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2318,16 +3654,16 @@
       "table": "payroll",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2342,16 +3678,17 @@
       "table": "payroll_records",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2379,16 +3716,16 @@
       "table": "salary_structures",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -2403,10 +3740,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2421,10 +3758,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2439,10 +3776,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "Transactional",
+        "RequiredArgsConstructor",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Employee",
@@ -2533,6 +3870,26 @@
         "SalaryStructure"
       ]
     },
+    "PayrollSecurity": {
+      "id": "PayrollSecurity",
+      "class": "PayrollSecurity",
+      "package": "com.example.hr_management_backend.features.payroll.security",
+      "path": "src/main/java/com/example/hr_management_backend/features/payroll/security/PayrollSecurity.java",
+      "feature": "payroll",
+      "layer": "security",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Component",
+        "company"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository"
+      ]
+    },
     "PayrollProcessingService": {
       "id": "PayrollProcessingService",
       "class": "PayrollProcessingService",
@@ -2544,10 +3901,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "org",
         "Service",
+        "RequiredArgsConstructor",
         "Transactional",
-        "Slf4j",
-        "RequiredArgsConstructor"
+        "Slf4j"
       ],
       "dependencies": [
         "ArrearsService",
@@ -2559,6 +3917,7 @@
         "HolidayRepository",
         "LeaveRequest",
         "LeaveRequestRepository",
+        "OutboxNotificationService",
         "TaxCalculatorFactory",
         "TaxDeclarationDto",
         "TaxRegime"
@@ -2575,10 +3934,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "Transactional",
+        "RequiredArgsConstructor",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Service"
       ],
       "dependencies": [
         "Employee",
@@ -2598,8 +3957,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
-        "Component"
+        "Component",
+        "Override"
       ],
       "dependencies": []
     },
@@ -2614,8 +3973,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
-        "Component"
+        "Component",
+        "Override"
       ],
       "dependencies": []
     },
@@ -2659,10 +4018,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
-        "Builder",
         "AllArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2690,13 +4049,15 @@
       "table": null,
       "base_endpoint": "/api/performance",
       "annotations": [
-        "RequestMapping",
+        "org",
+        "GetMapping",
         "RequestBody",
+        "PostMapping",
         "Autowired",
         "PathVariable",
-        "PostMapping",
-        "GetMapping",
-        "RestController"
+        "RestController",
+        "attendanceSecurity",
+        "RequestMapping"
       ],
       "dependencies": [
         "PerformanceReview",
@@ -2714,8 +4075,8 @@
       "table": "performance_reviews",
       "base_endpoint": "",
       "annotations": [
-        "Entity",
         "GeneratedValue",
+        "Entity",
         "Table",
         "Id"
       ],
@@ -2749,12 +4110,365 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
-        "Autowired"
+        "Autowired",
+        "Service"
       ],
       "dependencies": [
+        "Employee",
+        "EmployeeRepository",
         "PerformanceReview",
-        "PerformanceReviewRepository"
+        "PerformanceReviewRepository",
+        "ResourceNotFoundException"
+      ]
+    },
+    "QueryCompiler": {
+      "id": "QueryCompiler",
+      "class": "QueryCompiler",
+      "package": "com.example.hr_management_backend.features.querybuilder.compiler",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/compiler/QueryCompiler.java",
+      "feature": "querybuilder",
+      "layer": "compiler",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Data",
+        "Builder",
+        "Component"
+      ],
+      "dependencies": [
+        "QueryMetadataService"
+      ]
+    },
+    "QueryBuilderController": {
+      "id": "QueryBuilderController",
+      "class": "QueryBuilderController",
+      "package": "com.example.hr_management_backend.features.querybuilder.controller",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/controller/QueryBuilderController.java",
+      "feature": "querybuilder",
+      "layer": "controller",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "/api/query-builder",
+      "annotations": [
+        "GetMapping",
+        "Slf4j",
+        "RequiredArgsConstructor",
+        "RequestBody",
+        "PostMapping",
+        "RestController",
+        "PreAuthorize",
+        "RequestMapping"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeRepository",
+        "QueryExecutionService",
+        "QueryMetadataService",
+        "QueryTemplateService"
+      ]
+    },
+    "ColumnMetaDto": {
+      "id": "ColumnMetaDto",
+      "class": "ColumnMetaDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/ColumnMetaDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "EntityMetadataDto": {
+      "id": "EntityMetadataDto",
+      "class": "EntityMetadataDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/EntityMetadataDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "FieldMetadataDto": {
+      "id": "FieldMetadataDto",
+      "class": "FieldMetadataDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/FieldMetadataDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "FilterGroupDto": {
+      "id": "FilterGroupDto",
+      "class": "FilterGroupDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/FilterGroupDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "FilterRuleDto": {
+      "id": "FilterRuleDto",
+      "class": "FilterRuleDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/FilterRuleDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "KpiSummaryDto": {
+      "id": "KpiSummaryDto",
+      "class": "KpiSummaryDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/KpiSummaryDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "MetadataCatalogDto": {
+      "id": "MetadataCatalogDto",
+      "class": "MetadataCatalogDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/MetadataCatalogDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "QueryCountResponseDto": {
+      "id": "QueryCountResponseDto",
+      "class": "QueryCountResponseDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/QueryCountResponseDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "QueryPreviewResponseDto": {
+      "id": "QueryPreviewResponseDto",
+      "class": "QueryPreviewResponseDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/QueryPreviewResponseDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "QueryRequestDto": {
+      "id": "QueryRequestDto",
+      "class": "QueryRequestDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/QueryRequestDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "QueryTemplateDto": {
+      "id": "QueryTemplateDto",
+      "class": "QueryTemplateDto",
+      "package": "com.example.hr_management_backend.features.querybuilder.dto",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/dto/QueryTemplateDto.java",
+      "feature": "querybuilder",
+      "layer": "dto",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "AllArgsConstructor",
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
+      ],
+      "dependencies": []
+    },
+    "QueryTemplate": {
+      "id": "QueryTemplate",
+      "class": "QueryTemplate",
+      "package": "com.example.hr_management_backend.features.querybuilder.model",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/model/QueryTemplate.java",
+      "feature": "querybuilder",
+      "layer": "model",
+      "is_test": false,
+      "table": "query_templates",
+      "base_endpoint": "",
+      "annotations": [
+        "Data",
+        "Table",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
+        "Id",
+        "Builder"
+      ],
+      "dependencies": []
+    },
+    "QueryTemplateRepository": {
+      "id": "QueryTemplateRepository",
+      "class": "QueryTemplateRepository",
+      "package": "com.example.hr_management_backend.features.querybuilder.repository",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/repository/QueryTemplateRepository.java",
+      "feature": "querybuilder",
+      "layer": "repository",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Repository",
+        "Query",
+        "Param"
+      ],
+      "dependencies": [
+        "QueryTemplate"
+      ]
+    },
+    "QueryExecutionService": {
+      "id": "QueryExecutionService",
+      "class": "QueryExecutionService",
+      "package": "com.example.hr_management_backend.features.querybuilder.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/service/QueryExecutionService.java",
+      "feature": "querybuilder",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "RequiredArgsConstructor",
+        "Slf4j",
+        "Service"
+      ],
+      "dependencies": [
+        "QueryCompiler"
+      ]
+    },
+    "QueryMetadataService": {
+      "id": "QueryMetadataService",
+      "class": "QueryMetadataService",
+      "package": "com.example.hr_management_backend.features.querybuilder.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/service/QueryMetadataService.java",
+      "feature": "querybuilder",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Service"
+      ],
+      "dependencies": [
+        "EntityMetadataDto",
+        "FieldMetadataDto",
+        "MetadataCatalogDto"
+      ]
+    },
+    "QueryTemplateService": {
+      "id": "QueryTemplateService",
+      "class": "QueryTemplateService",
+      "package": "com.example.hr_management_backend.features.querybuilder.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/querybuilder/service/QueryTemplateService.java",
+      "feature": "querybuilder",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Transactional",
+        "RequiredArgsConstructor",
+        "Slf4j",
+        "Service"
+      ],
+      "dependencies": [
+        "QueryRequestDto",
+        "QueryTemplate",
+        "QueryTemplateDto",
+        "QueryTemplateRepository"
       ]
     },
     "RecruitmentController": {
@@ -2768,12 +4482,13 @@
       "table": null,
       "base_endpoint": "/api/recruitment",
       "annotations": [
-        "RequestMapping",
-        "RequestBody",
-        "Autowired",
-        "PostMapping",
+        "org",
         "GetMapping",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "Autowired",
+        "RestController",
+        "RequestMapping"
       ],
       "dependencies": [
         "JobPosting",
@@ -2791,8 +4506,8 @@
       "table": "job_postings",
       "base_endpoint": "",
       "annotations": [
-        "Entity",
         "GeneratedValue",
+        "Entity",
         "Table",
         "Id"
       ],
@@ -2826,8 +4541,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
-        "Autowired"
+        "Autowired",
+        "Service"
       ],
       "dependencies": [
         "JobPosting",
@@ -2845,14 +4560,15 @@
       "table": null,
       "base_endpoint": "/api/games/draw-and-guess",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "RequestBody",
-        "PathVariable",
-        "PostMapping",
+        "jakarta",
         "GetMapping",
         "RequiredArgsConstructor",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "PathVariable",
+        "RestController",
+        "RequestMapping",
+        "CrossOrigin"
       ],
       "dependencies": [
         "DrawGuessGameService",
@@ -2870,10 +4586,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2888,10 +4604,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": [
         "DrawGuessGameState"
@@ -2908,10 +4624,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2926,10 +4642,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": [
         "DrawGuessGameState"
@@ -2946,10 +4662,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": [
         "StrokeType"
@@ -2966,10 +4682,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -2984,10 +4700,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3002,10 +4718,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
-        "AllArgsConstructor",
+        "Data",
         "NoArgsConstructor",
-        "Data"
+        "NotBlank",
+        "AllArgsConstructor",
+        "Size",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3020,10 +4738,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3038,10 +4756,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3056,10 +4774,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3074,10 +4792,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3105,17 +4823,17 @@
       "table": "draw_guess_players",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Getter",
-        "Table",
         "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
         "Id",
-        "GeneratedValue"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3130,17 +4848,17 @@
       "table": "draw_guess_rooms",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Getter",
-        "Table",
         "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
         "Id",
-        "GeneratedValue"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3155,17 +4873,17 @@
       "table": "draw_guess_rounds",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Getter",
-        "Table",
         "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
         "Id",
-        "GeneratedValue"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3180,17 +4898,17 @@
       "table": "draw_guess_scores",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Getter",
-        "Table",
         "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
         "Id",
-        "GeneratedValue"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3205,17 +4923,17 @@
       "table": "draw_guess_words",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
-        "Getter",
-        "Table",
         "Setter",
+        "Table",
+        "Getter",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
+        "GeneratedValue",
+        "Entity",
         "Id",
-        "GeneratedValue"
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3314,8 +5032,8 @@
       "base_endpoint": "",
       "annotations": [
         "Repository",
-        "Param",
-        "Query"
+        "Query",
+        "Param"
       ],
       "dependencies": [
         "DrawGuessWord"
@@ -3345,11 +5063,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
         "Service",
+        "RequiredArgsConstructor",
         "Transactional",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Override"
       ],
       "dependencies": [
         "DrawGuessWebSocketSessionManager",
@@ -3368,8 +5086,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Component",
         "param",
+        "Component",
         "return"
       ],
       "dependencies": []
@@ -3385,11 +5103,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "org",
         "Service",
         "RequiredArgsConstructor",
-        "Slf4j",
-        "org",
-        "PostConstruct"
+        "PostConstruct",
+        "Slf4j"
       ],
       "dependencies": [
         "DrawGuessWord",
@@ -3408,10 +5126,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "EnableWebSocket",
         "RequiredArgsConstructor",
         "Configuration",
-        "Override",
-        "EnableWebSocket"
+        "Value",
+        "Override"
       ],
       "dependencies": []
     },
@@ -3426,10 +5145,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Lazy",
-        "Override",
         "Slf4j",
-        "Component"
+        "Component",
+        "Lazy",
+        "Override"
       ],
       "dependencies": [
         "DrawGuessGameService",
@@ -3470,14 +5189,15 @@
       "table": null,
       "base_endpoint": "/api/settings",
       "annotations": [
-        "RequestMapping",
+        "GetMapping",
         "RequestBody",
-        "RequestParam",
         "Autowired",
         "PathVariable",
-        "GetMapping",
-        "PutMapping",
-        "RestController"
+        "RestController",
+        "PreAuthorize",
+        "RequestParam",
+        "RequestMapping",
+        "PutMapping"
       ],
       "dependencies": [
         "SettingsService"
@@ -3528,9 +5248,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Service",
         "PostConstruct",
-        "Autowired"
+        "Autowired",
+        "org",
+        "Service"
       ],
       "dependencies": [
         "Setting",
@@ -3548,16 +5269,16 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "CrossOrigin",
-        "RequestMapping",
-        "RequestBody",
-        "RequestHeader",
-        "Slf4j",
-        "PathVariable",
-        "PostMapping",
         "GetMapping",
+        "Slf4j",
         "RequiredArgsConstructor",
-        "RestController"
+        "RequestBody",
+        "PostMapping",
+        "RequestHeader",
+        "PathVariable",
+        "RestController",
+        "RequestMapping",
+        "CrossOrigin"
       ],
       "dependencies": [
         "Employee",
@@ -3576,6 +5297,7 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "Size",
         "Data"
       ],
       "dependencies": []
@@ -3591,10 +5313,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "NoArgsConstructor",
         "AllArgsConstructor",
-        "NotBlank",
-        "Data"
+        "Data",
+        "NoArgsConstructor",
+        "NotBlank"
       ],
       "dependencies": []
     },
@@ -3609,10 +5331,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3627,10 +5349,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3645,11 +5367,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "AllArgsConstructor",
-        "Builder",
-        "NoArgsConstructor",
+        "Data",
         "com",
-        "Data"
+        "NoArgsConstructor",
+        "AllArgsConstructor",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3664,10 +5386,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3682,11 +5404,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "AllArgsConstructor",
-        "Builder",
-        "NoArgsConstructor",
+        "Data",
         "com",
-        "Data"
+        "NoArgsConstructor",
+        "AllArgsConstructor",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3701,10 +5423,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3719,10 +5441,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Builder",
         "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Data"
+        "Data",
+        "Builder",
+        "NoArgsConstructor"
       ],
       "dependencies": []
     },
@@ -3737,17 +5459,17 @@
       "table": "tambola_draws",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3762,16 +5484,16 @@
       "table": "tambola_games",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3786,17 +5508,17 @@
       "table": "tambola_players",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3811,17 +5533,17 @@
       "table": "tambola_tickets",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3836,17 +5558,17 @@
       "table": "tambola_winners",
       "base_endpoint": "",
       "annotations": [
-        "Column",
-        "AllArgsConstructor",
-        "UniqueConstraint",
-        "NoArgsConstructor",
-        "Builder",
-        "Index",
-        "Entity",
+        "Data",
         "Table",
-        "Id",
+        "NoArgsConstructor",
+        "UniqueConstraint",
+        "Column",
+        "Index",
+        "AllArgsConstructor",
         "GeneratedValue",
-        "Data"
+        "Entity",
+        "Id",
+        "Builder"
       ],
       "dependencies": []
     },
@@ -3878,10 +5600,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Lock",
         "Repository",
-        "Param",
-        "Query"
+        "Query",
+        "Lock",
+        "Param"
       ],
       "dependencies": [
         "TambolaGame"
@@ -3898,7 +5620,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Repository"
+        "Repository",
+        "org"
       ],
       "dependencies": [
         "TambolaPlayer"
@@ -3962,17 +5685,41 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Override",
         "Service",
+        "RequiredArgsConstructor",
         "Transactional",
         "Slf4j",
-        "RequiredArgsConstructor"
+        "Value",
+        "Override"
       ],
       "dependencies": [
         "CompanyGameService",
         "Employee",
         "EmployeeRepository",
         "TambolaWebSocketSessionManager"
+      ]
+    },
+    "TambolaRoomCleanupScheduler": {
+      "id": "TambolaRoomCleanupScheduler",
+      "class": "TambolaRoomCleanupScheduler",
+      "package": "com.example.hr_management_backend.features.tambola.service",
+      "path": "src/main/java/com/example/hr_management_backend/features/tambola/service/TambolaRoomCleanupScheduler.java",
+      "feature": "tambola",
+      "layer": "service",
+      "is_test": false,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Component",
+        "RequiredArgsConstructor",
+        "Scheduled",
+        "Slf4j",
+        "Value",
+        "EventListener"
+      ],
+      "dependencies": [
+        "TambolaGame",
+        "TambolaGameRepository"
       ]
     },
     "TambolaTicketGenerator": {
@@ -3986,8 +5733,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Getter",
-        "Component"
+        "Component",
+        "Getter"
       ],
       "dependencies": []
     },
@@ -4002,10 +5749,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "EnableWebSocket",
         "RequiredArgsConstructor",
         "Configuration",
-        "Override",
-        "EnableWebSocket"
+        "Value",
+        "Override"
       ],
       "dependencies": []
     },
@@ -4021,9 +5769,9 @@
       "base_endpoint": "",
       "annotations": [
         "RequiredArgsConstructor",
-        "Override",
         "Slf4j",
-        "Component"
+        "Component",
+        "Override"
       ],
       "dependencies": []
     },
@@ -4088,14 +5836,20 @@
       "annotations": [
         "Autowired",
         "Test",
+        "SpringBootTest",
         "BeforeEach",
         "DisplayName",
-        "SpringBootTest",
         "company"
       ],
       "dependencies": [
         "Employee",
+        "EmployeeLeaveQuota",
+        "EmployeeLeaveQuotaRepository",
         "EmployeeRepository",
+        "Holiday",
+        "HolidayList",
+        "HolidayListRepository",
+        "HolidayRepository",
         "LeaveBalance",
         "LeaveBalanceRepository",
         "LeaveRequest",
@@ -4114,12 +5868,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
-        "BeforeEach",
-        "DisplayName",
         "SpringBootTest",
+        "BeforeEach",
+        "Transactional",
+        "DisplayName",
         "company"
       ],
       "dependencies": [
@@ -4142,11 +5896,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
+        "SpringBootTest",
+        "Transactional",
         "DisplayName",
-        "SpringBootTest"
+        "company"
       ],
       "dependencies": [
         "LeaveBalance",
@@ -4167,8 +5922,8 @@
       "annotations": [
         "Autowired",
         "Test",
-        "DisplayName",
         "SpringBootTest",
+        "DisplayName",
         "company"
       ],
       "dependencies": [
@@ -4189,11 +5944,90 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "company",
+        "BeforeEach",
         "Test",
-        "BeforeEach"
+        "company"
       ],
       "dependencies": []
+    },
+    "TextFormatterTest": {
+      "id": "TextFormatterTest",
+      "class": "TextFormatterTest",
+      "package": "com.example.hr_management_backend.core.utils",
+      "path": "src/test/java/com/example/hr_management_backend/core/utils/TextFormatterTest.java",
+      "feature": "core",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Test"
+      ],
+      "dependencies": []
+    },
+    "AttendanceServiceTest": {
+      "id": "AttendanceServiceTest",
+      "class": "AttendanceServiceTest",
+      "package": "com.example.hr_management_backend.features.attendance",
+      "path": "src/test/java/com/example/hr_management_backend/features/attendance/AttendanceServiceTest.java",
+      "feature": "attendance",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Autowired",
+        "Test",
+        "SpringBootTest",
+        "BeforeEach",
+        "Transactional",
+        "ActiveProfiles",
+        "DisplayName",
+        "company"
+      ],
+      "dependencies": [
+        "Attendance",
+        "AttendanceCalendarDayDto",
+        "AttendanceRepository",
+        "AttendanceService",
+        "BiometricImportSummaryDto",
+        "Employee",
+        "EmployeeRepository",
+        "LeaveRequest",
+        "LeaveRequestRepository"
+      ]
+    },
+    "AuthLifecycleAndOptimizationTest": {
+      "id": "AuthLifecycleAndOptimizationTest",
+      "class": "AuthLifecycleAndOptimizationTest",
+      "package": "com.example.hr_management_backend.features.auth.service",
+      "path": "src/test/java/com/example/hr_management_backend/features/auth/service/AuthLifecycleAndOptimizationTest.java",
+      "feature": "auth",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "ExtendWith",
+        "Test",
+        "Mock",
+        "BeforeEach",
+        "DisplayName",
+        "InjectMocks",
+        "company"
+      ],
+      "dependencies": [
+        "AccountStatusResponse",
+        "CustomUserDetailsService",
+        "Employee",
+        "EmployeeAuthorityRepository",
+        "EmployeeRepository",
+        "User",
+        "UserActivationToken",
+        "UserActivationTokenRepository",
+        "UserPrincipal",
+        "UserRepository"
+      ]
     },
     "AuthServiceImplTest": {
       "id": "AuthServiceImplTest",
@@ -4207,10 +6041,10 @@
       "base_endpoint": "",
       "annotations": [
         "ExtendWith",
-        "example",
         "Test",
-        "BeforeEach",
         "Mock",
+        "BeforeEach",
+        "example",
         "InjectMocks"
       ],
       "dependencies": [
@@ -4224,6 +6058,94 @@
         "UserRepository"
       ]
     },
+    "BannerCommentServiceTest": {
+      "id": "BannerCommentServiceTest",
+      "class": "BannerCommentServiceTest",
+      "package": "com.example.hr_management_backend.features.banners",
+      "path": "src/test/java/com/example/hr_management_backend/features/banners/BannerCommentServiceTest.java",
+      "feature": "banners",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Autowired",
+        "Test",
+        "SpringBootTest",
+        "BeforeEach",
+        "company"
+      ],
+      "dependencies": [
+        "Banner",
+        "BannerCategory",
+        "BannerCommentDto",
+        "BannerCommentReactionRepository",
+        "BannerCommentRepository",
+        "BannerCommentService",
+        "BannerCommentThreadDto",
+        "BannerReactionType",
+        "BannerRepository",
+        "CreateCommentRequest",
+        "Employee",
+        "EmployeeRepository"
+      ]
+    },
+    "BannerControllerTest": {
+      "id": "BannerControllerTest",
+      "class": "BannerControllerTest",
+      "package": "com.example.hr_management_backend.features.banners",
+      "path": "src/test/java/com/example/hr_management_backend/features/banners/BannerControllerTest.java",
+      "feature": "banners",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Autowired",
+        "SpringBootTest",
+        "BeforeEach",
+        "Transactional",
+        "ActiveProfiles",
+        "company",
+        "AfterEach"
+      ],
+      "dependencies": [
+        "BannerCategory",
+        "BannerController",
+        "BannerDto",
+        "BannerRepository",
+        "CreateBannerRequest",
+        "UpdateBannerRequest",
+        "UserPrincipal"
+      ]
+    },
+    "BannerServiceTest": {
+      "id": "BannerServiceTest",
+      "class": "BannerServiceTest",
+      "package": "com.example.hr_management_backend.features.banners",
+      "path": "src/test/java/com/example/hr_management_backend/features/banners/BannerServiceTest.java",
+      "feature": "banners",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Autowired",
+        "Test",
+        "SpringBootTest",
+        "BeforeEach",
+        "DisplayName",
+        "company"
+      ],
+      "dependencies": [
+        "BannerCategory",
+        "BannerDto",
+        "BannerRepository",
+        "BannerService",
+        "CreateBannerRequest",
+        "UpdateBannerRequest"
+      ]
+    },
     "EnterpriseRbacTest": {
       "id": "EnterpriseRbacTest",
       "class": "EnterpriseRbacTest",
@@ -4235,11 +6157,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
-        "BeforeEach",
-        "ActiveProfiles",
         "SpringBootTest",
+        "BeforeEach",
+        "Transactional",
+        "ActiveProfiles",
         "company"
       ],
       "dependencies": [
@@ -4257,6 +6179,38 @@
         "UserRepository"
       ]
     },
+    "EmployeeLifecycleServiceTest": {
+      "id": "EmployeeLifecycleServiceTest",
+      "class": "EmployeeLifecycleServiceTest",
+      "package": "com.example.hr_management_backend.features.employees.service",
+      "path": "src/test/java/com/example/hr_management_backend/features/employees/service/EmployeeLifecycleServiceTest.java",
+      "feature": "employees",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "Autowired",
+        "Test",
+        "SpringBootTest",
+        "BeforeEach",
+        "example",
+        "Transactional",
+        "ActiveProfiles",
+        "DisplayName"
+      ],
+      "dependencies": [
+        "Employee",
+        "EmployeeDetailDto",
+        "EmployeeRepository",
+        "LeaveRequest",
+        "LifecycleLeavePolicyRule",
+        "SalaryStructure",
+        "SalaryStructureRepository",
+        "User",
+        "UserRepository"
+      ]
+    },
     "HolidaySystemIntegrationTest": {
       "id": "HolidaySystemIntegrationTest",
       "class": "HolidaySystemIntegrationTest",
@@ -4268,10 +6222,10 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
+        "org",
         "Autowired",
-        "Test",
-        "BeforeEach",
         "SpringBootTest",
+        "BeforeEach",
         "company"
       ],
       "dependencies": [
@@ -4305,12 +6259,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
+        "SpringBootTest",
+        "Transactional",
         "ActiveProfiles",
         "DisplayName",
-        "SpringBootTest",
         "company"
       ],
       "dependencies": [
@@ -4334,12 +6288,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
-        "BeforeEach",
-        "DisplayName",
         "SpringBootTest",
+        "BeforeEach",
+        "Transactional",
+        "DisplayName",
         "company"
       ],
       "dependencies": [
@@ -4367,9 +6321,9 @@
         "test",
         "Autowired",
         "Test",
+        "SpringBootTest",
         "BeforeEach",
-        "DisplayName",
-        "SpringBootTest"
+        "DisplayName"
       ],
       "dependencies": [
         "Employee",
@@ -4392,11 +6346,11 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "WithMockUser",
         "Autowired",
         "Test",
-        "BeforeEach",
         "SpringBootTest",
+        "BeforeEach",
+        "WithMockUser",
         "company"
       ],
       "dependencies": [
@@ -4418,12 +6372,12 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
+        "SpringBootTest",
         "BeforeEach",
-        "DisplayName",
-        "SpringBootTest"
+        "Transactional",
+        "DisplayName"
       ],
       "dependencies": [
         "Holiday",
@@ -4445,14 +6399,14 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
-        "BeforeEach",
-        "ActiveProfiles",
         "SpringBootTest",
-        "company",
-        "DisplayName"
+        "BeforeEach",
+        "Transactional",
+        "ActiveProfiles",
+        "DisplayName",
+        "company"
       ],
       "dependencies": [
         "BankPayoutExportService",
@@ -4460,6 +6414,71 @@
         "EmployeeRepository",
         "PayrollProcessingService",
         "PayrollStatus"
+      ]
+    },
+    "QueryCompilerTest": {
+      "id": "QueryCompilerTest",
+      "class": "QueryCompilerTest",
+      "package": "com.example.hr_management_backend.features.querybuilder",
+      "path": "src/test/java/com/example/hr_management_backend/features/querybuilder/QueryCompilerTest.java",
+      "feature": "querybuilder",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "BeforeEach",
+        "Test",
+        "DisplayName"
+      ],
+      "dependencies": [
+        "FilterGroupDto",
+        "FilterRuleDto",
+        "QueryCompiler",
+        "QueryMetadataService",
+        "QueryRequestDto"
+      ]
+    },
+    "QueryExecutionServiceTest": {
+      "id": "QueryExecutionServiceTest",
+      "class": "QueryExecutionServiceTest",
+      "package": "com.example.hr_management_backend.features.querybuilder",
+      "path": "src/test/java/com/example/hr_management_backend/features/querybuilder/QueryExecutionServiceTest.java",
+      "feature": "querybuilder",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "BeforeEach",
+        "Test",
+        "DisplayName"
+      ],
+      "dependencies": [
+        "QueryCompiler",
+        "QueryExecutionService",
+        "QueryMetadataService",
+        "QueryRequestDto"
+      ]
+    },
+    "QueryMetadataServiceTest": {
+      "id": "QueryMetadataServiceTest",
+      "class": "QueryMetadataServiceTest",
+      "package": "com.example.hr_management_backend.features.querybuilder",
+      "path": "src/test/java/com/example/hr_management_backend/features/querybuilder/QueryMetadataServiceTest.java",
+      "feature": "querybuilder",
+      "layer": "test",
+      "is_test": true,
+      "table": null,
+      "base_endpoint": "",
+      "annotations": [
+        "BeforeEach",
+        "Test",
+        "DisplayName"
+      ],
+      "dependencies": [
+        "MetadataCatalogDto",
+        "QueryMetadataService"
       ]
     },
     "DrawGuessGameServiceTest": {
@@ -4475,11 +6494,10 @@
       "annotations": [
         "ExtendWith",
         "Test",
-        "BeforeEach",
-        "DisplayName",
-        "company",
         "Mock",
-        "InjectMocks"
+        "BeforeEach",
+        "InjectMocks",
+        "company"
       ],
       "dependencies": [
         "DrawGuessWebSocketSessionManager",
@@ -4498,9 +6516,9 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "DisplayName",
+        "BeforeEach",
         "Test",
-        "BeforeEach"
+        "DisplayName"
       ],
       "dependencies": [
         "DrawGuessScoringEngine"
@@ -4517,13 +6535,13 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Transactional",
         "Autowired",
         "Test",
-        "BeforeEach",
-        "DisplayName",
         "SpringBootTest",
-        "example"
+        "BeforeEach",
+        "example",
+        "Transactional",
+        "DisplayName"
       ],
       "dependencies": [
         "Employee",
@@ -4532,7 +6550,8 @@
         "TambolaDrawRepository",
         "TambolaGame",
         "TambolaGameRepository",
-        "TambolaGameService"
+        "TambolaGameService",
+        "TambolaRoomCleanupScheduler"
       ]
     },
     "TambolaTicketGeneratorTest": {
@@ -4546,8 +6565,8 @@
       "table": null,
       "base_endpoint": "",
       "annotations": [
-        "Test",
-        "BeforeEach"
+        "BeforeEach",
+        "Test"
       ],
       "dependencies": [
         "TambolaTicketGenerator"
@@ -4662,7 +6681,17 @@
     },
     {
       "from": "AttendanceController",
+      "to": "AttendanceSecurity",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceController",
       "to": "AttendanceService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceController",
+      "to": "BiometricImportSummaryDto",
       "type": "DEPENDS_ON"
     },
     {
@@ -4683,6 +6712,16 @@
     {
       "from": "AttendanceRepository",
       "to": "Attendance",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceSecurity",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceSecurity",
+      "to": "EmployeeRepository",
       "type": "DEPENDS_ON"
     },
     {
@@ -4847,6 +6886,11 @@
     },
     {
       "from": "AuthServiceImpl",
+      "to": "TextFormatter",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthServiceImpl",
       "to": "User",
       "type": "DEPENDS_ON"
     },
@@ -4863,6 +6907,381 @@
     {
       "from": "AuthServiceImpl",
       "to": "UserRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "BannerCommentDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "BannerCommentService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "BannerCommentThreadDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "CreateCommentRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentController",
+      "to": "UserPrincipal",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "BannerImageStorageService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "BannerService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "BannerType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "CelebrationType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerController",
+      "to": "UserPrincipal",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerDto",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerDto",
+      "to": "BannerType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerDto",
+      "to": "CelebrationType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "CreateBannerRequest",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "UpdateBannerRequest",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentReactionRepository",
+      "to": "BannerCommentReaction",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentReactionRepository",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentRepository",
+      "to": "BannerComment",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerReactionCountProjection",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerReactionRepository",
+      "to": "BannerReaction",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerReactionRepository",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerRepository",
+      "to": "Banner",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentService",
+      "to": "BannerCommentDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentService",
+      "to": "BannerCommentThreadDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentService",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentService",
+      "to": "CreateCommentRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "Banner",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerComment",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentReaction",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentReactionRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentThreadDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerCommentWebSocketSessionManager",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "CreateCommentRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceImpl",
+      "to": "ResourceNotFoundException",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerImageStorageService",
+      "to": "ResourceNotFoundException",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "Banner",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerCommentReactionRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerCommentRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerReactionRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "BannerType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "CelebrationType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerLifecycleService",
+      "to": "OutboxNotificationRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "BannerDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "BannerReactionSummaryDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "BannerType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "CelebrationType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "CreateBannerRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerService",
+      "to": "UpdateBannerRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "BannerDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "BannerReactionCountProjection",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "BannerReactionRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "BannerReactionSummaryDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "OutboxNotificationService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "PushNotificationService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceImpl",
+      "to": "ResourceNotFoundException",
       "type": "DEPENDS_ON"
     },
     {
@@ -4961,6 +7380,21 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "EmployeeLifecycleController",
+      "to": "EmployeeDetailDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleController",
+      "to": "EmployeeLifecycleService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleAuditSummaryDto",
+      "to": "EmployeeSummaryDto",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "EmployeeAuthorityRepository",
       "to": "EmployeeAuthority",
       "type": "DEPENDS_ON"
@@ -4973,6 +7407,81 @@
     {
       "from": "StarredPeerRepository",
       "to": "StarredPeer",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AvatarStorageService",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AvatarStorageService",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AvatarStorageService",
+      "to": "ResourceNotFoundException",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleService",
+      "to": "EmployeeDetailDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "EmployeeDetailDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "EmployeeSummaryDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "JwtUtils",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "PermissionWebSocketSessionManager",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "ResourceNotFoundException",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "SalaryStructure",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "SalaryStructureRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "UserActivationTokenRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceImpl",
+      "to": "UserRepository",
       "type": "DEPENDS_ON"
     },
     {
@@ -5057,6 +7566,11 @@
     },
     {
       "from": "EmployeeServiceImpl",
+      "to": "TextFormatter",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeServiceImpl",
       "to": "User",
       "type": "DEPENDS_ON"
     },
@@ -5068,6 +7582,21 @@
     {
       "from": "EmployeeServiceImpl",
       "to": "UserRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleSchedulerService",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleSchedulerService",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleSchedulerService",
+      "to": "OutboxNotificationService",
       "type": "DEPENDS_ON"
     },
     {
@@ -5286,6 +7815,21 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "LifecycleLeavePolicyRule",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleLeavePolicyRule",
+      "to": "LeavePolicyRule",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LifecycleLeavePolicyRule",
+      "to": "LeaveRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "QuotaValidationRule",
       "to": "Employee",
       "type": "DEPENDS_ON"
@@ -5318,6 +7862,11 @@
     {
       "from": "SessionOverlapRule",
       "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "SessionOverlapRule",
+      "to": "LeavePolicyRule",
       "type": "DEPENDS_ON"
     },
     {
@@ -5471,6 +8020,86 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "LeaveService",
+      "to": "TextFormatter",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "DeviceTokenController",
+      "to": "PushNotificationService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "DeviceTokenController",
+      "to": "RegisterDeviceTokenRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "DeviceTokenController",
+      "to": "UserPrincipal",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "RegisterDeviceTokenRequest",
+      "to": "DeviceType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "DeviceTokenRepository",
+      "to": "DeviceToken",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationRepository",
+      "to": "OutboxNotification",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationRepository",
+      "to": "OutboxStatus",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationService",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationService",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationService",
+      "to": "OutboxNotification",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationService",
+      "to": "OutboxNotificationRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "OutboxNotificationService",
+      "to": "OutboxStatus",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PushNotificationService",
+      "to": "DeviceToken",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PushNotificationService",
+      "to": "DeviceTokenRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PushNotificationService",
+      "to": "RegisterDeviceTokenRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "ArrearsService",
       "to": "Employee",
       "type": "DEPENDS_ON"
@@ -5621,6 +8250,16 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "PayrollSecurity",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PayrollSecurity",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "PayrollProcessingService",
       "to": "ArrearsService",
       "type": "DEPENDS_ON"
@@ -5663,6 +8302,11 @@
     {
       "from": "PayrollProcessingService",
       "to": "LeaveRequestRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PayrollProcessingService",
+      "to": "OutboxNotificationService",
       "type": "DEPENDS_ON"
     },
     {
@@ -5717,12 +8361,102 @@
     },
     {
       "from": "PerformanceService",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PerformanceService",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PerformanceService",
       "to": "PerformanceReview",
       "type": "DEPENDS_ON"
     },
     {
       "from": "PerformanceService",
       "to": "PerformanceReviewRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "PerformanceService",
+      "to": "ResourceNotFoundException",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryCompiler",
+      "to": "QueryMetadataService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryBuilderController",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryBuilderController",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryBuilderController",
+      "to": "QueryExecutionService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryBuilderController",
+      "to": "QueryMetadataService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryBuilderController",
+      "to": "QueryTemplateService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryTemplateRepository",
+      "to": "QueryTemplate",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryExecutionService",
+      "to": "QueryCompiler",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryMetadataService",
+      "to": "EntityMetadataDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryMetadataService",
+      "to": "FieldMetadataDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryMetadataService",
+      "to": "MetadataCatalogDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryTemplateService",
+      "to": "QueryRequestDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryTemplateService",
+      "to": "QueryTemplate",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryTemplateService",
+      "to": "QueryTemplateDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryTemplateService",
+      "to": "QueryTemplateRepository",
       "type": "DEPENDS_ON"
     },
     {
@@ -5956,13 +8690,53 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "TambolaRoomCleanupScheduler",
+      "to": "TambolaGame",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "TambolaRoomCleanupScheduler",
+      "to": "TambolaGameRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "LeavePolicyAndCancellationTest",
       "to": "Employee",
       "type": "DEPENDS_ON"
     },
     {
       "from": "LeavePolicyAndCancellationTest",
+      "to": "EmployeeLeaveQuota",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
+      "to": "EmployeeLeaveQuotaRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
       "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
+      "to": "Holiday",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
+      "to": "HolidayList",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
+      "to": "HolidayListRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "LeavePolicyAndCancellationTest",
+      "to": "HolidayRepository",
       "type": "DEPENDS_ON"
     },
     {
@@ -6053,6 +8827,101 @@
     {
       "from": "MultiScenarioLeaveSeederTest",
       "to": "LeaveService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "Attendance",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "AttendanceCalendarDayDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "AttendanceRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "AttendanceService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "BiometricImportSummaryDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "LeaveRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AttendanceServiceTest",
+      "to": "LeaveRequestRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "AccountStatusResponse",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "CustomUserDetailsService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "EmployeeAuthorityRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "User",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "UserActivationToken",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "UserActivationTokenRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "UserPrincipal",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "AuthLifecycleAndOptimizationTest",
+      "to": "UserRepository",
       "type": "DEPENDS_ON"
     },
     {
@@ -6093,6 +8962,131 @@
     {
       "from": "AuthServiceImplTest",
       "to": "UserRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "Banner",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCommentDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCommentReactionRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCommentRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCommentService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerCommentThreadDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerReactionType",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "CreateCommentRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerCommentServiceTest",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "BannerController",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "BannerDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "CreateBannerRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "UpdateBannerRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerControllerTest",
+      "to": "UserPrincipal",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "BannerCategory",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "BannerDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "BannerRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "BannerService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "CreateBannerRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "BannerServiceTest",
+      "to": "UpdateBannerRequest",
       "type": "DEPENDS_ON"
     },
     {
@@ -6152,6 +9146,51 @@
     },
     {
       "from": "EnterpriseRbacTest",
+      "to": "UserRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "Employee",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "EmployeeDetailDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "EmployeeRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "LeaveRequest",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "LifecycleLeavePolicyRule",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "SalaryStructure",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "SalaryStructureRepository",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
+      "to": "User",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "EmployeeLifecycleServiceTest",
       "to": "UserRepository",
       "type": "DEPENDS_ON"
     },
@@ -6431,6 +9470,61 @@
       "type": "DEPENDS_ON"
     },
     {
+      "from": "QueryCompilerTest",
+      "to": "FilterGroupDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryCompilerTest",
+      "to": "FilterRuleDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryCompilerTest",
+      "to": "QueryCompiler",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryCompilerTest",
+      "to": "QueryMetadataService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryCompilerTest",
+      "to": "QueryRequestDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryExecutionServiceTest",
+      "to": "QueryCompiler",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryExecutionServiceTest",
+      "to": "QueryExecutionService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryExecutionServiceTest",
+      "to": "QueryMetadataService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryExecutionServiceTest",
+      "to": "QueryRequestDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryMetadataServiceTest",
+      "to": "MetadataCatalogDto",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "QueryMetadataServiceTest",
+      "to": "QueryMetadataService",
+      "type": "DEPENDS_ON"
+    },
+    {
       "from": "DrawGuessGameServiceTest",
       "to": "DrawGuessWebSocketSessionManager",
       "type": "DEPENDS_ON"
@@ -6483,6 +9577,11 @@
     {
       "from": "TambolaGameFlowTest",
       "to": "TambolaGameService",
+      "type": "DEPENDS_ON"
+    },
+    {
+      "from": "TambolaGameFlowTest",
+      "to": "TambolaRoomCleanupScheduler",
       "type": "DEPENDS_ON"
     },
     {

@@ -36,6 +36,9 @@ public class PayrollProcessingServiceTest {
     @Autowired
     private EmployeeRepository employeeRepository;
 
+    @Autowired
+    private com.example.hr_management_backend.features.leaves.repository.LeaveRequestRepository leaveRequestRepository;
+
     private Employee testEmployee;
 
     @BeforeEach
@@ -262,8 +265,31 @@ public class PayrollProcessingServiceTest {
                 .isPayrollExempt(true)
                 .build());
 
-        // Process batch payroll
+        // Seed a standard payable employee with valid bank details so CSV export succeeds and strictly excludes exemptEmployee
+        Employee salariedEmployee = employeeRepository.save(Employee.builder()
+                .firstName("Raj")
+                .lastName("Nair")
+                .email("raj.payable." + UUID.randomUUID() + "@company.com")
+                .employeeCode("EMP-PAY-02")
+                .department("Engineering")
+                .designation("Engineer")
+                .role("EMPLOYEE")
+                .bankAccountNumber("987654321012")
+                .ifscCode("HDFC0001234")
+                .isAttendanceTracked(false)
+                .isPayrollExempt(false)
+                .build());
+        payrollProcessingService.saveSalaryStructure(SalaryStructureDto.builder()
+                .employeeId(salariedEmployee.getId())
+                .basicPay(BigDecimal.valueOf(40000.00))
+                .hra(BigDecimal.valueOf(15000.00))
+                .taxRegime("NEW")
+                .effectiveDate(LocalDate.of(2026, 1, 1))
+                .build());
+
+        // Process batch payroll & verify
         List<PayrollRecordDto> records = payrollProcessingService.processBatchPayroll("OCTOBER", 2026);
+        payrollProcessingService.verifyBatchPayroll("OCTOBER", 2026);
 
         PayrollRecordDto exemptRecord = records.stream()
                 .filter(r -> r.getEmployeeId().equals(exemptEmployee.getId()))
@@ -278,6 +304,7 @@ public class PayrollProcessingServiceTest {
         byte[] csvBytes = bankPayoutExportService.generateStandardBankPayoutCsv("OCTOBER", 2026);
         String csvContent = new String(csvBytes, StandardCharsets.UTF_8);
 
+        assertTrue(csvContent.contains("EMP-PAY-02"), "Verified salaried employee must appear in banking payout file");
         // Exempt employee must NOT be present in bank payout CSV
         assertFalse(csvContent.contains("EMP-EXEMPT-01"), "Exempt employee must not appear in banking payout file");
         assertFalse(csvContent.contains("Kavita Sharma"), "Exempt employee name must not appear in banking payout file");
@@ -469,6 +496,67 @@ public class PayrollProcessingServiceTest {
         // Normal tax before relief = 21,000. Relief caps tax to 10,000 + 4% cess = 10,400.00!
         BigDecimal taxWithRelief10k = strategy.calculateAnnualTax(BigDecimal.valueOf(785000), null);
         assertEquals(BigDecimal.valueOf(10400.00).setScale(2), taxWithRelief10k);
+    }
+
+    @Test
+    @DisplayName("Regression: saveSalaryStructure with null isActive deactivates prior structure and missing bank stays null")
+    void testSalaryStructureNullActiveDeactivatesOldAndMissingBankStaysNull() {
+        SalaryStructureDto first = payrollProcessingService.saveSalaryStructure(SalaryStructureDto.builder()
+                .employeeId(testEmployee.getId())
+                .basicPay(BigDecimal.valueOf(30000.00))
+                .effectiveDate(LocalDate.of(2026, 1, 1))
+                .isActive(true)
+                .build());
+        SalaryStructureDto second = payrollProcessingService.saveSalaryStructure(SalaryStructureDto.builder()
+                .employeeId(testEmployee.getId())
+                .basicPay(BigDecimal.valueOf(35000.00))
+                .effectiveDate(LocalDate.of(2026, 9, 1))
+                .isActive(null)
+                .build());
+        assertNotEquals(first.getId(), second.getId());
+        assertEquals(BigDecimal.valueOf(35000.00).setScale(2),
+                payrollProcessingService.getSalaryStructure(testEmployee.getId()).getBasicPay().setScale(2));
+
+        List<PayrollRecordDto> processed = payrollProcessingService.processBatchPayroll("SEPTEMBER", 2026);
+        PayrollRecordDto rec = processed.stream()
+                .filter(r -> r.getEmployeeId().equals(testEmployee.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertNull(rec.getBankAccountNumber());
+    }
+
+    @Test
+    @DisplayName("Regression: CANCEL_REQUESTED paid leave prevents false LOP while balance remains deducted; LOP type still deducts LOP")
+    void testCancelRequestedPaidLeaveAndCanonicalLopPayrollSync() {
+        // Seed full-month attendance exempt or tracked: make testEmployee tracked and check October 2026
+        // October 2026 has Oct 1-31; test a single day by checking difference between two tracked employees
+        LocalDate oct5 = LocalDate.of(2026, 10, 5); // Monday
+        Employee empCancelReq = employeeRepository.save(Employee.builder()
+                .firstName("Cancel")
+                .lastName("PendingEmp")
+                .email("cancel.req." + UUID.randomUUID() + "@company.com")
+                .employeeCode("EMP-CR-01")
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .joiningDate(LocalDate.of(2026, 10, 5))
+                .relievingDate(LocalDate.of(2026, 10, 5))
+                .isAttendanceTracked(true)
+                .build());
+        leaveRequestRepository.save(com.example.hr_management_backend.features.leaves.model.LeaveRequest.builder()
+                .employeeId(empCancelReq.getId())
+                .leaveType("CASUAL")
+                .startDate(oct5)
+                .endDate(oct5)
+                .totalDays(1.0)
+                .status("CANCEL_REQUESTED")
+                .build());
+
+        List<MonthlyPayrollInputDto> synced = payrollProcessingService.syncMonthlyPayrollInputsFromAttendance("OCTOBER", 2026);
+        MonthlyPayrollInputDto crInput = synced.stream()
+                .filter(i -> i.getEmployeeId().equals(empCancelReq.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(0.0, crInput.getLopDays(), "CANCEL_REQUESTED paid leave must not incur false LOP while balance is locked");
     }
 }
 

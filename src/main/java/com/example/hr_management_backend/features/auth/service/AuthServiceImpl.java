@@ -186,23 +186,35 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public User updateUserRole(Long userId, String newRole) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("User not found with id: " + userId));
 
-        String formattedRole = newRole.startsWith("ROLE_") ? newRole : "ROLE_" + newRole;
+        String rawRole = newRole != null ? newRole.trim().toUpperCase().replace("ROLE_", "") : "";
+        if (!java.util.Set.of("EMPLOYEE", "MANAGER", "HR", "ADMIN", "SUPER_ADMIN").contains(rawRole)) {
+            throw new IllegalArgumentException("Unsupported role: " + newRole);
+        }
+
+        String formattedRole = "ROLE_" + rawRole;
+        String resolvedSystemRole = "SUPER_ADMIN".equals(rawRole)
+                ? "SUPER_ADMIN"
+                : ("ADMIN".equals(rawRole) ? "ADMIN" : "NONE");
+
         user.setRole(formattedRole);
+        user.setSystemRole(resolvedSystemRole);
 
         if (user.getEmployeeId() != null) {
             employeeRepository.findById(user.getEmployeeId()).ifPresent(emp -> {
-                emp.setRole(formattedRole.replace("ROLE_", ""));
+                emp.setRole(rawRole);
+                emp.setSystemRole(resolvedSystemRole);
                 employeeRepository.save(emp);
             });
         }
 
         User saved = userRepository.save(user);
         jwtUtils.revokeUserTokens(user.getEmail());
-        log.info("[Role Update] Updated role for user {} to {}. Prior tokens revoked.", user.getEmail(), formattedRole);
+        log.info("[Role Update] Updated role for user {} to {} (systemRole={}). Prior tokens revoked.", user.getEmail(), formattedRole, resolvedSystemRole);
         return saved;
     }
 
@@ -229,6 +241,14 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
 
+        User user = userOpt.get();
+        if ("DEACTIVATED".equalsIgnoreCase(user.getAccountStatus())
+                || "PENDING_ACTIVATION".equalsIgnoreCase(user.getAccountStatus())
+                || !Boolean.TRUE.equals(user.getIsActivated())) {
+            log.warn("[Password Reset] Request ignored for inactive or unactivated account: {}", cleanEmail);
+            return;
+        }
+
         // Anti-spam & Cooldown check: 60 seconds minimum between OTP requests
         var recentTokenOpt = passwordResetTokenRepository.findTopByEmailOrderByCreatedAtDesc(cleanEmail);
         if (recentTokenOpt.isPresent() && recentTokenOpt.get().getCreatedAt() != null
@@ -240,7 +260,6 @@ public class AuthServiceImpl implements AuthService {
         // Invalidate all previous unexpired tokens for this email to prevent token stacking
         passwordResetTokenRepository.invalidateActiveTokensForEmail(cleanEmail);
 
-        User user = userOpt.get();
         String otp = String.format("%06d", new SecureRandom().nextInt(1_000_000));
         String tokenHash = sha256(otp);
 
@@ -248,7 +267,7 @@ public class AuthServiceImpl implements AuthService {
                 .userId(user.getId())
                 .email(cleanEmail)
                 .tokenHash(tokenHash)
-                .expiresAt(LocalDateTime.now().plusHours(1))
+                .expiresAt(LocalDateTime.now().plusMinutes(15))
                 .used(false)
                 .attemptCount(0)
                 .build();
@@ -264,6 +283,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional(noRollbackFor = {IllegalArgumentException.class, IllegalStateException.class})
+    @org.springframework.cache.annotation.CacheEvict(value = "user_authorities", allEntries = true)
     public void resetPassword(String email, String token, String newPassword) {
         String cleanEmail = email != null ? email.trim().toLowerCase() : "";
         String cleanToken = token != null ? token.trim() : "";
@@ -307,6 +327,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = "user_authorities", allEntries = true)
     public String activateAccount(String activationKey, String newPassword) {
         String cleanKey = activationKey != null ? activationKey.trim() : "";
         String keyHash = sha256(cleanKey);

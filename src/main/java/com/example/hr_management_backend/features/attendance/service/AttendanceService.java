@@ -44,14 +44,20 @@ public class AttendanceService {
         LocalDate today = LocalDate.now();
         LocalTime effectiveInTime = checkInTime != null ? checkInTime : LocalTime.now();
 
-        // Check if employee has an approved full-day non-WFH leave today (allow check-in if on half-day leave)
+        // Check if employee has an approved full-day non-WFH leave today (allow check-in if on single half-day leave)
         List<LeaveRequest> approvedLeaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(employeeId, today, today);
-        boolean onFullDayLeave = approvedLeaves.stream().anyMatch(l -> 
-                !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType()) && !isWfh(l.getLeaveType())
-                && (l.getTotalDays() == null || l.getTotalDays() >= 1.0));
-        if (onFullDayLeave) {
+        List<LeaveRequest> fullOrHalfLeaves = approvedLeaves.stream()
+                .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType()) && !isWfh(l.getLeaveType()))
+                .toList();
+        double totalDayLeaves = fullOrHalfLeaves.stream()
+                .mapToDouble(l -> l.getTotalDays() != null ? l.getTotalDays() : 1.0)
+                .sum();
+        if (totalDayLeaves >= 1.0) {
             throw new IllegalStateException("Cannot check in: Employee is on approved leave today.");
         }
+        LeaveRequest halfDayLeave = fullOrHalfLeaves.stream()
+                .filter(l -> l.getTotalDays() != null && l.getTotalDays() == 0.5)
+                .findFirst().orElse(null);
 
         Employee emp = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found with ID: " + employeeId));
@@ -65,27 +71,27 @@ public class AttendanceService {
         }
 
         // Determine late arrival status
-        LocalTime lateCutoff = emp.getLateArrivalAllowedUntil() != null 
-                ? emp.getLateArrivalAllowedUntil() 
+        LocalTime lateCutoff = emp.getLateArrivalAllowedUntil() != null
+                ? emp.getLateArrivalAllowedUntil()
                 : getUniversalLateCutoff();
 
-        LeaveRequest lateWaiver = approvedLeaves.stream().filter(l -> isLateArrival(l.getLeaveType())).findFirst().orElse(null);
-        LeaveRequest shortBreak = approvedLeaves.stream().filter(l -> isShortBreak(l.getLeaveType())).findFirst().orElse(null);
-
-        LocalTime permissibleCutoff = lateCutoff;
-        if (shortBreak != null && shortBreak.getStartTime() != null && shortBreak.getStartTime().isBefore(getUniversalLateCutoff())) {
-            LocalTime approvedUntil = shortBreak.getEndTime() != null ? shortBreak.getEndTime() : LocalTime.of(12, 0);
-            if (approvedUntil.isAfter(permissibleCutoff)) permissibleCutoff = approvedUntil;
-        }
-        if (lateWaiver != null) {
-            LocalTime approvedUntil = lateWaiver.getEndTime() != null ? lateWaiver.getEndTime() : LocalTime.of(12, 0);
-            if (approvedUntil.isAfter(permissibleCutoff)) permissibleCutoff = approvedUntil;
+        LocalTime permissibleCutoff = resolvePermissibleLateCutoff(lateCutoff, approvedLeaves);
+        if (halfDayLeave != null && !isSession2HalfDay(halfDayLeave)) {
+            LocalTime afternoonCutoff = getUniversalLunchEnd().plusMinutes(getLateArrivalGraceMinutes());
+            if (afternoonCutoff.isAfter(permissibleCutoff)) {
+                permissibleCutoff = afternoonCutoff;
+            }
         }
 
-        String status = attendance.getCheckInTime().isAfter(permissibleCutoff) ? "LATE" : "PRESENT";
+        String status;
+        if (attendance.getCheckInTime().isAfter(permissibleCutoff)) {
+            status = "LATE";
+        } else {
+            status = (halfDayLeave != null) ? "HALF_DAY_LEAVE" : "PRESENT";
+        }
 
         if (attendance.getCheckOutTime() != null) {
-            attendance.setTotalWorkingMinutes((int) java.time.Duration.between(attendance.getCheckInTime(), attendance.getCheckOutTime()).toMinutes());
+            attendance.setTotalWorkingMinutes(calculateWorkingMinutes(attendance.getCheckInTime(), attendance.getCheckOutTime()));
         }
         attendance.setStatus(status);
 
@@ -110,38 +116,37 @@ public class AttendanceService {
         }
 
         attendance.setCheckOutTime(effectiveOutTime);
-        int totalMinutes = (int) java.time.Duration.between(attendance.getCheckInTime(), effectiveOutTime).toMinutes();
-        if (totalMinutes < 0) totalMinutes += 24 * 60;
+        int totalMinutes = calculateWorkingMinutes(attendance.getCheckInTime(), effectiveOutTime);
         attendance.setTotalWorkingMinutes(totalMinutes);
 
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
-        LocalTime earlyCutoff = (emp != null && emp.getEarlyOutAllowedAfter() != null)
+        final LocalTime baseEarlyCutoff = (emp != null && emp.getEarlyOutAllowedAfter() != null)
                 ? emp.getEarlyOutAllowedAfter()
                 : getUniversalEarlyCutoff();
 
         List<LeaveRequest> approvedLeaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(employeeId, today, today);
-        LeaveRequest earlyOutWaiver = approvedLeaves.stream().filter(l -> isEarlyOut(l.getLeaveType())).findFirst().orElse(null);
-        LeaveRequest shortBreakEndWaiver = approvedLeaves.stream()
-                .filter(l -> isShortBreak(l.getLeaveType()) && l.getEndTime() != null && !l.getEndTime().isBefore(earlyCutoff))
+        LeaveRequest halfDayLeave = approvedLeaves.stream()
+                .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType())
+                        && !isWfh(l.getLeaveType()) && l.getTotalDays() != null && l.getTotalDays() == 0.5)
                 .findFirst().orElse(null);
 
-        // Duration threshold: < 240 mins (4 hours) -> HALF_DAY
-        if (totalMinutes < 240) {
+        LocalTime earlyCutoff = resolvePermissibleEarlyCutoff(baseEarlyCutoff, approvedLeaves);
+        if (halfDayLeave != null && isSession2HalfDay(halfDayLeave)) {
+            LocalTime session1End = getUniversalLunchStart();
+            if (session1End.isBefore(earlyCutoff)) {
+                earlyCutoff = session1End;
+            }
+        }
+
+        int minRequiredMinutes = (halfDayLeave != null) ? 180 : 240;
+
+        // Duration threshold: < minRequiredMinutes (4h full / 3h half-day) -> HALF_DAY
+        if (totalMinutes < minRequiredMinutes) {
             attendance.setStatus("HALF_DAY");
         } else if (!"LATE".equals(attendance.getStatus()) && effectiveOutTime.isBefore(earlyCutoff)) {
-            if (earlyOutWaiver != null) {
-                LocalTime approvedEarly = earlyOutWaiver.getStartTime() != null ? earlyOutWaiver.getStartTime() : LocalTime.of(17, 0);
-                if (effectiveOutTime.isBefore(approvedEarly)) {
-                    attendance.setStatus("LATE");
-                }
-            } else if (shortBreakEndWaiver != null) {
-                LocalTime approvedBreakStart = shortBreakEndWaiver.getStartTime() != null ? shortBreakEndWaiver.getStartTime() : earlyCutoff;
-                if (effectiveOutTime.isBefore(approvedBreakStart)) {
-                    attendance.setStatus("LATE");
-                }
-            } else {
-                attendance.setStatus("LATE");
-            }
+            attendance.setStatus("LATE");
+        } else if (halfDayLeave != null && !"LATE".equals(attendance.getStatus())) {
+            attendance.setStatus("HALF_DAY_LEAVE");
         }
 
         return attendanceRepository.save(attendance);
@@ -163,7 +168,7 @@ public class AttendanceService {
             attendance.setCheckInTime(LocalTime.now());
         }
         if (attendance.getCheckOutTime() != null) {
-            attendance.setTotalWorkingMinutes((int) java.time.Duration.between(attendance.getCheckInTime(), attendance.getCheckOutTime()).toMinutes());
+            attendance.setTotalWorkingMinutes(calculateWorkingMinutes(attendance.getCheckInTime(), attendance.getCheckOutTime()));
         }
 
         attendance.setStatus(status);
@@ -203,7 +208,10 @@ public class AttendanceService {
             return;
         }
 
-        java.util.Set<LocalDate> generalHolidayDates = holidayRepository.findActiveGeneralHolidaysBetween(startDate, endDate)
+        String applicableGroup = employeeId != null
+                ? employeeRepository.findById(employeeId).map(Employee::getDepartment).orElse(null)
+                : null;
+        java.util.Set<LocalDate> generalHolidayDates = holidayRepository.findActiveGeneralHolidaysBetweenForGroup(startDate, endDate, applicableGroup)
                 .stream()
                 .map(com.example.hr_management_backend.features.holidays.model.Holiday::getDate)
                 .collect(Collectors.toSet());
@@ -250,6 +258,30 @@ public class AttendanceService {
         while (!current.isAfter(endDate)) {
             final LocalDate dateToSync = current;
             attendanceRepository.findByEmployeeIdAndDate(employeeId, dateToSync).ifPresent(attendance -> {
+                List<LeaveRequest> remainingDayLeaves = leaveRequestRepository
+                        .findApprovedLeavesForEmployeeInRange(employeeId, dateToSync, dateToSync).stream()
+                        .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType()))
+                        .toList();
+
+                if (!remainingDayLeaves.isEmpty()) {
+                    boolean hasWfh = remainingDayLeaves.stream().anyMatch(l -> isWfh(l.getLeaveType()));
+                    double totalRemainingDays = remainingDayLeaves.stream()
+                            .filter(l -> !isWfh(l.getLeaveType()))
+                            .mapToDouble(l -> l.getTotalDays() != null ? l.getTotalDays() : 1.0)
+                            .sum();
+                    if (totalRemainingDays >= 1.0) {
+                        attendance.setStatus("ON_LEAVE");
+                    } else if (totalRemainingDays == 0.5) {
+                        attendance.setStatus("HALF_DAY_LEAVE");
+                    } else if (hasWfh) {
+                        attendance.setStatus("PRESENT (WFH)");
+                    }
+                    attendanceRepository.save(attendance);
+                    log.info("Preserved remaining approved leave status ({}) for employeeId={} on date={}",
+                            attendance.getStatus(), employeeId, dateToSync);
+                    return;
+                }
+
                 if ("ON_LEAVE".equalsIgnoreCase(attendance.getStatus())
                         || "HALF_DAY_LEAVE".equalsIgnoreCase(attendance.getStatus())
                         || "PRESENT (WFH)".equalsIgnoreCase(attendance.getStatus())) {
@@ -284,34 +316,27 @@ public class AttendanceService {
 
             // Fetch approved leaves for this date
             List<LeaveRequest> approvedLeaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(employeeId, date, date);
-            LeaveRequest shortBreakLeave = approvedLeaves.stream().filter(l -> isShortBreak(l.getLeaveType())).findFirst().orElse(null);
-            LeaveRequest earlyOutLeave = approvedLeaves.stream().filter(l -> isEarlyOut(l.getLeaveType())).findFirst().orElse(null);
-            LeaveRequest lateArrivalLeave = approvedLeaves.stream().filter(l -> isLateArrival(l.getLeaveType())).findFirst().orElse(null);
+            LeaveRequest halfDayLeave = approvedLeaves.stream()
+                    .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType())
+                            && !isWfh(l.getLeaveType()) && l.getTotalDays() != null && l.getTotalDays() == 0.5)
+                    .findFirst().orElse(null);
 
             LocalTime firstIn = attendance.getCheckInTime();
             LocalTime lastOut = attendance.getCheckOutTime();
             String status = attendance.getStatus();
 
-            // Evaluate Late Arrival
+            // Evaluate Late Arrival across all approved time-based permissions (supports multiple/chained breaks)
             LocalTime effectiveLateCutoff = getUniversalLateCutoff();
             if (matched.getLateArrivalAllowedUntil() != null) {
                 effectiveLateCutoff = matched.getLateArrivalAllowedUntil();
             }
 
             if (firstIn != null) {
-                LocalTime permissibleLate = effectiveLateCutoff;
-                if (shortBreakLeave != null) {
-                    LocalTime bStart = shortBreakLeave.getStartTime() != null ? shortBreakLeave.getStartTime() : getUniversalShiftStart();
-                    LocalTime bEnd = shortBreakLeave.getEndTime() != null ? shortBreakLeave.getEndTime() : LocalTime.of(12, 0);
-
-                    if (bStart.isBefore(getUniversalLateCutoff()) && bEnd.isAfter(permissibleLate)) {
-                        permissibleLate = bEnd;
-                    }
-                }
-                if (lateArrivalLeave != null) {
-                    LocalTime approvedLate = lateArrivalLeave.getEndTime() != null ? lateArrivalLeave.getEndTime() : LocalTime.of(12, 0);
-                    if (approvedLate.isAfter(permissibleLate)) {
-                        permissibleLate = approvedLate;
+                LocalTime permissibleLate = resolvePermissibleLateCutoff(effectiveLateCutoff, approvedLeaves);
+                if (halfDayLeave != null && !isSession2HalfDay(halfDayLeave)) {
+                    LocalTime afternoonCutoff = getUniversalLunchEnd().plusMinutes(getLateArrivalGraceMinutes());
+                    if (afternoonCutoff.isAfter(permissibleLate)) {
+                        permissibleLate = afternoonCutoff;
                     }
                 }
                 status = firstIn.isAfter(permissibleLate) ? "LATE" : "PRESENT";
@@ -319,27 +344,18 @@ public class AttendanceService {
                 status = "UNEXCUSED_ABSENT";
             }
 
-            // Evaluate Early Out independently!
+            // Evaluate Early Out independently across all approved time-based permissions!
             if ("PRESENT".equals(status) && lastOut != null) {
                 LocalTime effectiveEarlyCutoff = getUniversalEarlyCutoff();
                 if (matched.getEarlyOutAllowedAfter() != null) {
                     effectiveEarlyCutoff = matched.getEarlyOutAllowedAfter();
                 }
 
-                LocalTime permissibleEarly = effectiveEarlyCutoff;
-                if (earlyOutLeave != null) {
-                    LocalTime approvedEarlyStart = earlyOutLeave.getStartTime() != null ? earlyOutLeave.getStartTime() : LocalTime.of(17, 0);
-                    if (approvedEarlyStart.isBefore(permissibleEarly)) {
-                        permissibleEarly = approvedEarlyStart;
-                    }
-                }
-                boolean breakCoversEnd = shortBreakLeave != null
-                        && shortBreakLeave.getEndTime() != null
-                        && !shortBreakLeave.getEndTime().isBefore(effectiveEarlyCutoff);
-                if (breakCoversEnd) {
-                    LocalTime approvedBreakStart = shortBreakLeave.getStartTime() != null ? shortBreakLeave.getStartTime() : LocalTime.of(17, 0);
-                    if (approvedBreakStart.isBefore(permissibleEarly)) {
-                        permissibleEarly = approvedBreakStart;
+                LocalTime permissibleEarly = resolvePermissibleEarlyCutoff(effectiveEarlyCutoff, approvedLeaves);
+                if (halfDayLeave != null && isSession2HalfDay(halfDayLeave)) {
+                    LocalTime session1End = getUniversalLunchStart();
+                    if (session1End.isBefore(permissibleEarly)) {
+                        permissibleEarly = session1End;
                     }
                 }
 
@@ -348,13 +364,18 @@ public class AttendanceService {
                 }
             }
 
-            // Enforce net work-hour floor (minimum 4 hours / 240 mins) to prevent Ghost Attendance exploit
+            // Enforce net work-hour floor (minimum 4 hours / 240 mins; 3 hours / 180 mins for half-day) to prevent Ghost Attendance exploit
             if ("PRESENT".equals(status) && firstIn != null && lastOut != null) {
-                int totalMinutes = (int) java.time.Duration.between(firstIn, lastOut).toMinutes();
-                if (totalMinutes < 0) totalMinutes += 24 * 60;
-                if (totalMinutes < 240) {
+                int totalMinutes = calculateWorkingMinutes(firstIn, lastOut);
+                attendance.setTotalWorkingMinutes(totalMinutes);
+                int minRequired = (halfDayLeave != null) ? 180 : 240;
+                if (totalMinutes < minRequired) {
                     status = "HALF_DAY";
+                } else if (halfDayLeave != null) {
+                    status = "HALF_DAY_LEAVE";
                 }
+            } else if ("PRESENT".equals(status) && halfDayLeave != null) {
+                status = "HALF_DAY_LEAVE";
             }
 
             // Update the attendance record
@@ -390,9 +411,10 @@ public class AttendanceService {
         // Fetch approved and pending leave requests scoped to this month (P3: avoids loading entire history)
         List<LeaveRequest> leaves = leaveRequestRepository.findActiveAndPendingInRange(employeeId, startOfMonth, endOfMonth);
 
-        // Fetch active General Holidays for the month in a single batch query
+        String applicableGroup = empOpt.map(Employee::getDepartment).orElse(null);
+        // Fetch active General Holidays for the month in a single batch query scoped by applicableGroup
         Map<LocalDate, com.example.hr_management_backend.features.holidays.model.Holiday> generalHolidayMap = holidayRepository
-                .findActiveGeneralHolidaysBetween(startOfMonth, endOfMonth)
+                .findActiveGeneralHolidaysBetweenForGroup(startOfMonth, endOfMonth, applicableGroup)
                 .stream()
                 .collect(Collectors.toMap(com.example.hr_management_backend.features.holidays.model.Holiday::getDate, h -> h, (h1, h2) -> h1));
 
@@ -543,27 +565,78 @@ public class AttendanceService {
     }
 
     private boolean isWfh(String leaveType) {
-        if (leaveType == null) return false;
-        String normalized = leaveType.toUpperCase().replaceAll("[ _-]", "");
-        return normalized.contains("WORKFROMHOME") || normalized.contains("WFH");
+        return com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(leaveType).isWfh();
     }
 
     private boolean isShortBreak(String leaveType) {
-        if (leaveType == null) return false;
-        String normalized = leaveType.toUpperCase().replaceAll("[ _-]", "");
-        return normalized.contains("SHORTBREAK") || normalized.contains("SHORTLEAVE");
+        return com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(leaveType)
+                == com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.SHORT_BREAK;
     }
 
     private boolean isEarlyOut(String leaveType) {
-        if (leaveType == null) return false;
-        String normalized = leaveType.toUpperCase().replaceAll("[ _-]", "");
-        return normalized.contains("EARLYOUT") || normalized.contains("EARLYLEAVE");
+        return com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(leaveType)
+                == com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.EARLY_OUT;
     }
 
     private boolean isLateArrival(String leaveType) {
-        if (leaveType == null) return false;
-        String normalized = leaveType.toUpperCase().replaceAll("[ _-]", "");
-        return normalized.contains("LATEARRIVAL") || normalized.contains("LATEIN");
+        return com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(leaveType)
+                == com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.LATE_ARRIVAL;
+    }
+
+    private LocalTime resolvePermissibleLateCutoff(LocalTime baseLateCutoff, List<LeaveRequest> approvedLeaves) {
+        LocalTime cutoff = baseLateCutoff;
+        if (approvedLeaves == null || approvedLeaves.isEmpty()) {
+            return cutoff;
+        }
+        LocalTime shiftStart = getUniversalShiftStart();
+        boolean changed;
+        do {
+            changed = false;
+            for (LeaveRequest l : approvedLeaves) {
+                if (isLateArrival(l.getLeaveType())) {
+                    LocalTime approvedUntil = l.getEndTime() != null ? l.getEndTime() : LocalTime.of(12, 0);
+                    if (approvedUntil.isAfter(cutoff)) {
+                        cutoff = approvedUntil;
+                        changed = true;
+                    }
+                } else if (isShortBreak(l.getLeaveType())) {
+                    LocalTime bStart = l.getStartTime() != null ? l.getStartTime() : shiftStart;
+                    LocalTime bEnd = l.getEndTime() != null ? l.getEndTime() : LocalTime.of(12, 0);
+                    if (!bStart.isAfter(cutoff) && bEnd.isAfter(cutoff)) {
+                        cutoff = bEnd;
+                        changed = true;
+                    }
+                }
+            }
+        } while (changed);
+        return cutoff;
+    }
+
+    private LocalTime resolvePermissibleEarlyCutoff(LocalTime baseEarlyCutoff, List<LeaveRequest> approvedLeaves) {
+        LocalTime cutoff = baseEarlyCutoff;
+        if (approvedLeaves == null || approvedLeaves.isEmpty()) {
+            return cutoff;
+        }
+        boolean changed;
+        do {
+            changed = false;
+            for (LeaveRequest l : approvedLeaves) {
+                if (isEarlyOut(l.getLeaveType())) {
+                    LocalTime approvedStart = l.getStartTime() != null ? l.getStartTime() : LocalTime.of(17, 0);
+                    if (approvedStart.isBefore(cutoff)) {
+                        cutoff = approvedStart;
+                        changed = true;
+                    }
+                } else if (isShortBreak(l.getLeaveType())) {
+                    LocalTime bStart = l.getStartTime() != null ? l.getStartTime() : LocalTime.of(17, 0);
+                    if (l.getEndTime() != null && !l.getEndTime().isBefore(cutoff) && bStart.isBefore(cutoff)) {
+                        cutoff = bStart;
+                        changed = true;
+                    }
+                }
+            }
+        } while (changed);
+        return cutoff;
     }
 
     private String formatTime(LocalTime time) {
@@ -738,33 +811,18 @@ public class AttendanceService {
                             statusLabel = (isHalfDay ? "Half Day Leave (" : "On Approved Leave (") + fullDayLeave.getLeaveType().toUpperCase().replaceAll("_", " ") + ") - Biometric Punched";
                         }
                     } else {
-                        // 1. Evaluate firstIn (Late Arrival check)
-                        boolean isLate = false;
-                        String lateReason = null;
-                        if (shortBreakLeave != null) {
-                            LocalTime bStart = shortBreakLeave.getStartTime() != null ? shortBreakLeave.getStartTime() : getUniversalShiftStart();
-                            LocalTime bEnd = shortBreakLeave.getEndTime() != null ? shortBreakLeave.getEndTime() : LocalTime.of(12, 0);
-                            if (bStart.isBefore(getUniversalLateCutoff())) {
-                                if (firstIn.isAfter(bEnd)) {
-                                    isLate = true;
-                                    lateReason = "Late Arrival (" + formatTime(firstIn) + " - Short Break ended " + formatTime(bEnd) + ")";
-                                }
-                            } else if (firstIn.isAfter(effectiveLateCutoff)) {
-                                isLate = true;
-                                lateReason = "Late Arrival (" + formatTime(firstIn) + ")";
-                            }
-                        } else if (lateArrivalLeave != null) {
-                            LocalTime approvedLate = lateArrivalLeave.getEndTime() != null ? lateArrivalLeave.getEndTime() : LocalTime.of(12, 0);
-                            if (firstIn.isAfter(approvedLate)) {
-                                isLate = true;
-                                lateReason = "Late Arrival (" + formatTime(firstIn) + " - Approved until " + formatTime(approvedLate) + ")";
-                            }
-                        } else if (firstIn.isAfter(effectiveLateCutoff)) {
-                            isLate = true;
-                            lateReason = "Late Arrival (" + formatTime(firstIn) + ")";
-                        }
+                        // 1. Evaluate firstIn (Late Arrival check across all approved morning/chained permissions)
+                        LocalTime permissibleLateCutoff = resolvePermissibleLateCutoff(effectiveLateCutoff, approvedLeaves);
+                        boolean isLate = firstIn.isAfter(permissibleLateCutoff);
+                        String lateReason = isLate
+                                ? "Late Arrival (" + formatTime(firstIn)
+                                        + (permissibleLateCutoff.isAfter(effectiveLateCutoff)
+                                                ? " - Approved until " + formatTime(permissibleLateCutoff)
+                                                : "")
+                                        + ")"
+                                : null;
 
-                        // 2. Evaluate lastOut (Early Out check) independently!
+                        // 2. Evaluate lastOut (Early Out check across all approved evening/chained permissions)
                         boolean isLeftEarly = false;
                         String earlyReason = null;
                         LocalTime effectiveEarlyCutoff = (matched != null && matched.getEarlyOutAllowedAfter() != null)
@@ -772,32 +830,20 @@ public class AttendanceService {
                                 : getUniversalEarlyCutoff();
 
                         if (lastOut != null) {
-                            if (earlyOutLeave != null) {
-                                LocalTime approvedEarly = earlyOutLeave.getStartTime() != null ? earlyOutLeave.getStartTime() : LocalTime.of(17, 0);
-                                if (lastOut.isBefore(approvedEarly)) {
-                                    isLeftEarly = true;
-                                    earlyReason = "Left Early (" + formatTime(lastOut) + " - Early Out approved from " + formatTime(approvedEarly) + ")";
-                                }
-                            } else {
-                                boolean breakCoversEnd = shortBreakLeave != null
-                                        && shortBreakLeave.getEndTime() != null
-                                        && !shortBreakLeave.getEndTime().isBefore(effectiveEarlyCutoff);
-                                if (breakCoversEnd) {
-                                    LocalTime approvedBreakStart = shortBreakLeave.getStartTime() != null ? shortBreakLeave.getStartTime() : LocalTime.of(17, 0);
-                                    if (lastOut.isBefore(approvedBreakStart)) {
-                                        isLeftEarly = true;
-                                        earlyReason = "Left Early (" + formatTime(lastOut) + " - Short Break from " + formatTime(approvedBreakStart) + ")";
-                                    }
-                                } else if (lastOut.isBefore(effectiveEarlyCutoff)) {
-                                    isLeftEarly = true;
-                                    earlyReason = "Left Early (" + formatTime(lastOut) + ")";
-                                }
+                            LocalTime permissibleEarlyCutoff = resolvePermissibleEarlyCutoff(effectiveEarlyCutoff, approvedLeaves);
+                            if (lastOut.isBefore(permissibleEarlyCutoff)) {
+                                isLeftEarly = true;
+                                earlyReason = "Left Early (" + formatTime(lastOut)
+                                        + (permissibleEarlyCutoff.isBefore(effectiveEarlyCutoff)
+                                                ? " - Approved from " + formatTime(permissibleEarlyCutoff)
+                                                : "")
+                                        + ")";
                             }
                         }
 
                         // 3. Evaluate total working duration (minimum 4 hours / 240 mins) to prevent Ghost Attendance exploit
                         int totalMinutes = (firstIn != null && lastOut != null)
-                                ? (int) java.time.Duration.between(firstIn, lastOut).toMinutes()
+                                ? calculateWorkingMinutes(firstIn, lastOut)
                                 : 0;
 
                         if (firstIn != null && lastOut != null && totalMinutes < 240) {
@@ -870,7 +916,7 @@ public class AttendanceService {
                     att.setCheckInTime(firstIn);
                     att.setCheckOutTime(lastOut);
                     if (firstIn != null && lastOut != null) {
-                        att.setTotalWorkingMinutes((int) java.time.Duration.between(firstIn, lastOut).toMinutes());
+                        att.setTotalWorkingMinutes(calculateWorkingMinutes(firstIn, lastOut));
                     }
                     att.setStatus(status);
                     attendanceMapToSave.put(empId, att);
@@ -972,6 +1018,49 @@ public class AttendanceService {
             return LocalTime.parse(settingsService.getSetting("shiftEndTime"));
         } catch (Exception e) {
             return LocalTime.of(19, 0);
+        }
+    }
+
+    private int calculateWorkingMinutes(LocalTime start, LocalTime end) {
+        if (start == null || end == null) {
+            return 0;
+        }
+        int minutes = (int) java.time.Duration.between(start, end).toMinutes();
+        return minutes < 0 ? minutes + 24 * 60 : minutes;
+    }
+
+    private boolean isSession2HalfDay(LeaveRequest leave) {
+        if (leave == null) return false;
+        String s1 = leave.getStartSession() != null ? leave.getStartSession().toUpperCase() : "";
+        String s2 = leave.getEndSession() != null ? leave.getEndSession().toUpperCase() : "";
+        return s1.contains("2") || s1.contains("SECOND") || s1.contains("AFTERNOON")
+                || s2.contains("2") || s2.contains("SECOND") || s2.contains("AFTERNOON");
+    }
+
+    private LocalTime getUniversalLunchStart() {
+        try {
+            String val = settingsService.getSetting("lunchStartTime");
+            return (val != null && !val.isBlank()) ? LocalTime.parse(val) : LocalTime.of(14, 0);
+        } catch (Exception e) {
+            return LocalTime.of(14, 0);
+        }
+    }
+
+    private LocalTime getUniversalLunchEnd() {
+        try {
+            String val = settingsService.getSetting("lunchEndTime");
+            return (val != null && !val.isBlank()) ? LocalTime.parse(val) : LocalTime.of(15, 0);
+        } catch (Exception e) {
+            return LocalTime.of(15, 0);
+        }
+    }
+
+    private long getLateArrivalGraceMinutes() {
+        try {
+            String graceStr = settingsService.getSetting("lateArrivalGraceMinutes");
+            return (graceStr != null && !graceStr.isEmpty()) ? Long.parseLong(graceStr) : 15L;
+        } catch (Exception e) {
+            return 15L;
         }
     }
 

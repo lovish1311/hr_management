@@ -175,7 +175,8 @@ public class LeaveService {
         if (daysToDeduct <= 0) return;
 
         LocalDate expiryDate = balance.getEffectiveCarriedForwardExpiryDate();
-        boolean strictlyAfterExpiry = (startDate != null && startDate.isAfter(expiryDate));
+        boolean strictlyAfterExpiry = (startDate != null && startDate.isAfter(expiryDate))
+                || (endDate != null && endDate.isAfter(expiryDate));
 
         if (strictlyAfterExpiry) {
             // Leave dates are strictly after March 31: cannot consume carried forward leaves!
@@ -297,7 +298,8 @@ public class LeaveService {
         // Server-side authoritative calculation of totalDays
         double daysToApply = isTimeBased ? 0.0 : computeTotalDays(
                 request.getStartDate(), request.getEndDate(),
-                request.getStartSession(), request.getEndSession(), request.getTotalDays());
+                request.getStartSession(), request.getEndSession(), request.getTotalDays(),
+                employee != null ? employee.getDepartment() : null);
         request.setTotalDays(daysToApply);
 
         // Normalize session names for half-day requests so DB and rules have unambiguous state
@@ -327,8 +329,11 @@ public class LeaveService {
             employeeRepository.findByIdForUpdate(request.getEmployeeId());
         }
 
-        // Execute pluggable LeavePolicyEngine rules
+        // Execute pluggable LeavePolicyEngine rules first so specific rules (e.g. General Holiday) produce their own errors
         leavePolicyEngine.validateRequest(request, employee);
+        if (!isTimeBased && daysToApply <= 0.0) {
+            throw new IllegalArgumentException("Selected dates fall completely on weekends or official holidays (0 working days). No leave deduction required.");
+        }
         leavePolicyEngine.computeDeductions(request);
 
         // Capture policy snapshot for ALL leave types (audit trail)
@@ -338,9 +343,11 @@ public class LeaveService {
         if (!isTimeBased) {
             int currentYear = request.getStartDate().getYear();
             String reqType = request.getLeaveType().toUpperCase();
+            com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                    com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
             double remaining = 0.0;
 
-            if ("UNPAID".equals(reqType) || "WORK_FROM_HOME".equals(reqType) || "WFH".equals(reqType)) {
+            if (canonical.isUnpaid() || canonical.isWfh()) {
                 // Serialize submission to prevent concurrent duplicate requests on identical dates
                 employeeRepository.findByIdForUpdate(request.getEmployeeId());
                 remaining = 999.0;
@@ -357,12 +364,11 @@ public class LeaveService {
                     // PESSIMISTIC LOCK: Lock leave balance row before checking quotas to prevent concurrent quota bypass
                     leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(request.getEmployeeId(), currentYear)
                             .orElseGet(() -> getOrCreateLeaveBalance(request.getEmployeeId(), currentYear));
-                    
+
                     LeaveBalance balance = getOrCreateLeaveBalance(request.getEmployeeId(), currentYear);
-                    String normType = reqType.replaceAll("_LEAVE$", "");
-                    remaining = switch (normType) {
-                        case "SICK" -> balance.getSickLeaveRemaining();
-                        case "EARNED" -> {
+                    remaining = switch (canonical) {
+                        case SICK -> balance.getSickLeaveRemaining();
+                        case EARNED -> {
                             // If any part of the leave falls strictly after March 31st, carried forward leaves cannot be used
                             LocalDate expiry = balance.getEffectiveCarriedForwardExpiryDate();
                             if (request.getStartDate().isAfter(expiry)
@@ -372,8 +378,9 @@ public class LeaveService {
                                 yield balance.getEarnedLeaveRemaining();
                             }
                         }
-                        case "WORK_FROM_HOME", "WFH" -> 999.0;
-                        case "RESTRICTED_HOLIDAY", "RESTRICTED" -> balance.getRestrictedHolidayRemaining();
+                        case WORK_FROM_HOME -> 999.0;
+                        case UNPAID -> 999.0;
+                        case RESTRICTED_HOLIDAY -> balance.getRestrictedHolidayRemaining();
                         default -> balance.getCasualLeaveRemaining();
                     };
                 }
@@ -484,11 +491,7 @@ public class LeaveService {
                 throw new org.springframework.security.access.AccessDeniedException("Cannot approve or reject your own leave request.");
             }
 
-            boolean isAuthorized = "HR".equalsIgnoreCase(actor.getRole())
-                    || "SUPER_ADMIN".equalsIgnoreCase(actor.getRole())
-                    || "ADMIN".equalsIgnoreCase(actor.getSystemRole())
-                    || "SUPER_ADMIN".equalsIgnoreCase(actor.getSystemRole())
-                    || employeeAuthorityRepository.existsByEmployeeIdAndAuthority(actor.getId(), "LEAVE_APPROVE_ALL");
+            boolean isAuthorized = hasGlobalLeaveApprovalPrivilege(actor);
 
             if (!isAuthorized && targetEmployee.getManager() != null) {
                 isAuthorized = actor.getId().equals(targetEmployee.getManager().getId());
@@ -557,20 +560,19 @@ public class LeaveService {
                 LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(request.getEmployeeId(), year)
                         .orElseGet(() -> getOrCreateLeaveBalance(request.getEmployeeId(), year));
 
-                String normType = reqType.replaceAll("_LEAVE$", "");
-                switch (normType) {
-                    case "SICK" -> {
+                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
+                switch (canonical) {
+                    case SICK -> {
                         if (balance.getSickLeaveRemaining() < requestedDays) {
                             throw new IllegalStateException("Cannot approve: Insufficient sick leave balance.");
                         }
                         balance.setSickLeaveUsed(balance.getSickLeaveUsed() + requestedDays);
                     }
-                    case "EARNED" -> deductEarnedLeaveWithPriority(balance, requestedDays, request.getStartDate(), request.getEndDate());
-                    case "WORK_FROM_HOME", "WFH" -> {
-                        balance.setWorkFromHomeUsed(balance.getWorkFromHomeUsed() + requestedDays);
-                    }
-                    case "UNPAID" -> log.info("Unpaid leave approved for employeeId={}", request.getEmployeeId());
-                    case "RESTRICTED_HOLIDAY", "RESTRICTED" -> {
+                    case EARNED -> deductEarnedLeaveWithPriority(balance, requestedDays, request.getStartDate(), request.getEndDate());
+                    case WORK_FROM_HOME -> balance.setWorkFromHomeUsed(balance.getWorkFromHomeUsed() + requestedDays);
+                    case UNPAID -> log.info("Unpaid/LOP leave approved for employeeId={}", request.getEmployeeId());
+                    case RESTRICTED_HOLIDAY -> {
                         if (balance.getRestrictedHolidayRemaining() < requestedDays) {
                             throw new IllegalStateException("Cannot approve: Insufficient restricted holiday balance.");
                         }
@@ -776,13 +778,19 @@ public class LeaveService {
                 || onBehalfType.contains("EARLY_OUT") || onBehalfType.contains("EARLY_LEAVE") || onBehalfType.contains("LATE_ARRIVAL");
         request.setIsTimeBased(isTimeBased);
 
+        if (request.getEmployeeId() == null) {
+            throw new IllegalArgumentException("Employee ID is required.");
+        }
+        // Lock employee early so policy rules & department-scoped holiday lookup evaluate cleanly
+        Employee emp = employeeRepository.findByIdForUpdate(request.getEmployeeId())
+                .orElseThrow(() -> new com.example.hr_management_backend.core.exception.ResourceNotFoundException(
+                        "Employee not found with id: " + request.getEmployeeId()));
+
         // Server-side authoritative totalDays calculation
         double daysToApply = isTimeBased ? 0.0 : computeTotalDays(
                 request.getStartDate(), request.getEndDate(),
-                request.getStartSession(), request.getEndSession(), request.getTotalDays());
-        if (!isTimeBased && daysToApply <= 0.0) {
-            throw new IllegalStateException("Leave request contains no working days (weekends/holidays only).");
-        }
+                request.getStartSession(), request.getEndSession(), request.getTotalDays(),
+                emp.getDepartment());
         request.setTotalDays(daysToApply);
 
         // Explicitly stamp normalized sessions for half-day requests
@@ -796,14 +804,11 @@ public class LeaveService {
             }
         }
 
-        if (request.getEmployeeId() == null) {
-            throw new IllegalArgumentException("Employee ID is required.");
-        }
-        // Execute pluggable LeavePolicyEngine rules under employee pessimistic lock
-        Employee emp = employeeRepository.findByIdForUpdate(request.getEmployeeId())
-                .orElseThrow(() -> new com.example.hr_management_backend.core.exception.ResourceNotFoundException(
-                        "Employee not found with id: " + request.getEmployeeId()));
+        // Execute pluggable LeavePolicyEngine rules before checking working-days-only rejection
         leavePolicyEngine.validateRequest(request, emp);
+        if (!isTimeBased && daysToApply <= 0.0) {
+            throw new IllegalStateException("Leave request contains no working days (weekends/holidays only).");
+        }
 
         if (request.getLeaveType() == null || request.getLeaveType().isBlank()) {
             request.setLeaveType("CASUAL");
@@ -840,18 +845,19 @@ public class LeaveService {
                         "Cannot apply: Employee has no allocated quota for " + rawType + ".");
             } else {
                 // Tier 2: Standard balance-table types
-                String normType = rawType.replaceAll("_LEAVE$", "");
-                switch (normType) {
-                    case "SICK" -> {
+                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(rawType);
+                switch (canonical) {
+                    case SICK -> {
                         if (balance.getSickLeaveRemaining() < daysToApply) {
                             throw new IllegalStateException("Cannot apply: Insufficient sick leave balance for employee.");
                         }
                         balance.setSickLeaveUsed(balance.getSickLeaveUsed() + daysToApply);
                     }
-                    case "EARNED" -> deductEarnedLeaveWithPriority(balance, daysToApply, request.getStartDate(), request.getEndDate());
-                    case "WORK_FROM_HOME", "WFH" -> balance.setWorkFromHomeUsed(balance.getWorkFromHomeUsed() + daysToApply);
-                    case "UNPAID" -> log.info("Unpaid leave applied on behalf for employeeId={}", request.getEmployeeId());
-                    case "RESTRICTED_HOLIDAY", "RESTRICTED" -> {
+                    case EARNED -> deductEarnedLeaveWithPriority(balance, daysToApply, request.getStartDate(), request.getEndDate());
+                    case WORK_FROM_HOME -> balance.setWorkFromHomeUsed(balance.getWorkFromHomeUsed() + daysToApply);
+                    case UNPAID -> log.info("Unpaid/LOP leave applied on behalf for employeeId={}", request.getEmployeeId());
+                    case RESTRICTED_HOLIDAY -> {
                         if (balance.getRestrictedHolidayRemaining() < daysToApply) {
                             throw new IllegalStateException("Cannot apply: Insufficient restricted holiday balance for employee.");
                         }
@@ -1223,14 +1229,32 @@ public class LeaveService {
      *   Day1(S1) - Day3(S2) = 3.0
      *   Day1(S2) - Day3(S1) = 2.0
      */
+    private boolean hasGlobalLeaveApprovalPrivilege(Employee actor) {
+        if (actor == null) {
+            return false;
+        }
+        String role = actor.getRole() != null ? actor.getRole().trim().toUpperCase().replace("ROLE_", "") : "";
+        String sysRole = actor.getSystemRole() != null ? actor.getSystemRole().trim().toUpperCase().replace("ROLE_", "") : "";
+        return "HR".equals(role)
+                || "ADMIN".equals(role)
+                || "SUPER_ADMIN".equals(role)
+                || "ADMIN".equals(sysRole)
+                || "SUPER_ADMIN".equals(sysRole)
+                || employeeAuthorityRepository.existsByEmployeeIdAndAuthority(actor.getId(), "LEAVE_APPROVE_ALL");
+    }
+
     double computeTotalDays(LocalDate start, LocalDate end, String startSession, String endSession) {
         return computeTotalDays(start, end, startSession, endSession, null);
     }
 
     double computeTotalDays(LocalDate start, LocalDate end, String startSession, String endSession, Double clientTotalDays) {
+        return computeTotalDays(start, end, startSession, endSession, clientTotalDays, null);
+    }
+
+    double computeTotalDays(LocalDate start, LocalDate end, String startSession, String endSession, Double clientTotalDays, String applicableGroup) {
         if (start == null || end == null) return 1.0;
 
-        java.util.Set<LocalDate> holidayDates = holidayRepository.findActiveGeneralHolidaysBetween(start, end)
+        java.util.Set<LocalDate> holidayDates = holidayRepository.findActiveGeneralHolidaysBetweenForGroup(start, end, applicableGroup)
                 .stream()
                 .map(com.example.hr_management_backend.features.holidays.model.Holiday::getDate)
                 .collect(java.util.stream.Collectors.toSet());
@@ -1379,13 +1403,7 @@ public class LeaveService {
                     .orElse(false);
         }
 
-        boolean isManagerOrAdmin = isSysAdmin || (actor != null && (
-                "HR".equalsIgnoreCase(actor.getRole())
-                || "SUPER_ADMIN".equalsIgnoreCase(actor.getRole())
-                || "ADMIN".equalsIgnoreCase(actor.getSystemRole())
-                || "SUPER_ADMIN".equalsIgnoreCase(actor.getSystemRole())
-                || employeeAuthorityRepository.existsByEmployeeIdAndAuthority(actor.getId(), "LEAVE_APPROVE_ALL")
-        ));
+        boolean isManagerOrAdmin = isSysAdmin || hasGlobalLeaveApprovalPrivilege(actor);
 
         Employee targetEmployee = employeeRepository.findById(request.getEmployeeId()).orElse(null);
         if (!isManagerOrAdmin && actor != null && targetEmployee != null && targetEmployee.getManager() != null) {
@@ -1466,13 +1484,14 @@ public class LeaveService {
             } else {
                 LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(request.getEmployeeId(), year)
                         .orElseGet(() -> getOrCreateLeaveBalance(request.getEmployeeId(), year));
-                String normType = reqType.replaceAll("_LEAVE$", "");
-                switch (normType) {
-                    case "SICK" -> balance.setSickLeaveUsed(Math.max(0.0, balance.getSickLeaveUsed() - requestedDays));
-                    case "EARNED" -> refundEarnedLeaveWithPriority(balance, requestedDays);
-                    case "WORK_FROM_HOME", "WFH" -> balance.setWorkFromHomeUsed(Math.max(0.0, balance.getWorkFromHomeUsed() - requestedDays));
-                    case "UNPAID" -> log.info("Unpaid leave cancelled — no balance change for employeeId={}", request.getEmployeeId());
-                    case "RESTRICTED_HOLIDAY", "RESTRICTED" -> balance.setRestrictedHolidayUsed(Math.max(0.0, balance.getRestrictedHolidayUsed() - requestedDays));
+                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
+                switch (canonical) {
+                    case SICK -> balance.setSickLeaveUsed(Math.max(0.0, balance.getSickLeaveUsed() - requestedDays));
+                    case EARNED -> refundEarnedLeaveWithPriority(balance, requestedDays);
+                    case WORK_FROM_HOME -> balance.setWorkFromHomeUsed(Math.max(0.0, balance.getWorkFromHomeUsed() - requestedDays));
+                    case UNPAID -> log.info("Unpaid/LOP leave cancelled — no balance change for employeeId={}", request.getEmployeeId());
+                    case RESTRICTED_HOLIDAY -> balance.setRestrictedHolidayUsed(Math.max(0.0, balance.getRestrictedHolidayUsed() - requestedDays));
                     default -> balance.setCasualLeaveUsed(Math.max(0.0, balance.getCasualLeaveUsed() - requestedDays));
                 }
                 leaveBalanceRepository.save(balance);

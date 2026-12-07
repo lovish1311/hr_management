@@ -43,6 +43,9 @@ public class EmployeeLifecycleServiceTest {
     @Autowired
     private LifecycleLeavePolicyRule lifecycleLeavePolicyRule;
 
+    @Autowired
+    private com.example.hr_management_backend.features.leaves.repository.LeaveBalanceRepository leaveBalanceRepository;
+
     private Employee employee;
     private Employee manager;
 
@@ -332,5 +335,55 @@ public class EmployeeLifecycleServiceTest {
                 .build();
 
         assertDoesNotThrow(() -> lifecycleLeavePolicyRule.validate(lopRequest, employee));
+    }
+
+    @Test
+    @DisplayName("Regression: Probation confirm unlocks EL quota, notice extend syncs relievingDate, retract preserves PROBATION")
+    void testProbationConfirmUnlocksElAndNoticeExtendAndRetractPreservesProbation() {
+        employee.setIsProbation(true);
+        employee.setStatus("PROBATION");
+        employeeRepository.save(employee);
+
+        // 1. Initiate & retract resignation while still on probation -> must restore PROBATION, not ACTIVE
+        lifecycleService.initiateResignation(employee.getId(),
+                InitiateResignationRequest.builder().noticeDurationDays(30).build(), "hr@company.com");
+        EmployeeDetailDto retracted = lifecycleService.retractResignation(employee.getId(),
+                RetractResignationRequest.builder().reason("Changed mind").build(), "hr@company.com");
+        assertEquals("PROBATION", retracted.getStatus());
+
+        // 2. Extend notice -> must advance relievingDate along with noticeEndDate
+        lifecycleService.initiateResignation(employee.getId(),
+                InitiateResignationRequest.builder().noticeStartDate(LocalDate.now()).noticeDurationDays(30).build(), "hr@company.com");
+        LocalDate extendedEnd = LocalDate.now().plusDays(45);
+        lifecycleService.extendNotice(employee.getId(),
+                ExtendNoticeRequest.builder().extensionDays(15).newEndDate(extendedEnd).build(), "hr@company.com");
+        Employee updatedEmp = employeeRepository.findById(employee.getId()).orElseThrow();
+        assertEquals(extendedEnd, updatedEmp.getNoticeEndDate());
+        assertEquals(extendedEnd, updatedEmp.getRelievingDate());
+
+        // 3. Confirm probation on another probationer with EL balance=0 -> must unlock EL quota
+        Employee probEmp = employeeRepository.save(Employee.builder()
+                .employeeCode("PROB-EL-01")
+                .firstName("Prob")
+                .lastName("Tester")
+                .email("prob.el.unlock@example.com")
+                .department("Engineering")
+                .joiningDate(LocalDate.now().minusYears(1))
+                .isProbation(true)
+                .status("PROBATION")
+                .build());
+        leaveBalanceRepository.save(com.example.hr_management_backend.features.leaves.model.LeaveBalance.builder()
+                .employeeId(probEmp.getId())
+                .year(LocalDate.now().getYear())
+                .casualLeaveQuota(6.0)
+                .sickLeaveQuota(6.0)
+                .earnedLeaveQuota(0.0)
+                .build());
+        lifecycleService.confirmProbation(probEmp.getId(), new ConfirmProbationRequest(), "hr@company.com");
+        Employee confirmed = employeeRepository.findById(probEmp.getId()).orElseThrow();
+        assertFalse(Boolean.TRUE.equals(confirmed.getIsProbation()));
+        assertEquals("ACTIVE", confirmed.getStatus());
+        var unlockedBalance = leaveBalanceRepository.findByEmployeeIdAndYear(probEmp.getId(), LocalDate.now().getYear()).orElseThrow();
+        assertEquals(6.0, unlockedBalance.getEarnedLeaveQuota());
     }
 }

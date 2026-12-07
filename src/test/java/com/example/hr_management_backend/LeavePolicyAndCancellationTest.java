@@ -119,11 +119,15 @@ public class LeavePolicyAndCancellationTest {
     @Test
     @DisplayName("Scenario 2: Employee applies, Manager approves, then Employee initiates cancel — enters CANCEL_REQUESTED (no refund) until Manager approves")
     void testCancelApprovedLeaveRequestRefundsBalance() {
+        LocalDate nextMon = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (nextMon.plusDays(1).getYear() != LocalDate.now().getYear()) {
+            nextMon = LocalDate.of(LocalDate.now().getYear(), 2, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        }
         LeaveRequest request = LeaveRequest.builder()
                 .employeeId(testEmployee.getId())
                 .leaveType("SICK")
-                .startDate(LocalDate.now().plusDays(5))
-                .endDate(LocalDate.now().plusDays(6))
+                .startDate(nextMon)
+                .endDate(nextMon.plusDays(1))
                 .startSession("Session 1")
                 .endSession("Session 2")
                 .reason("Medical appointment")
@@ -268,13 +272,26 @@ public class LeavePolicyAndCancellationTest {
     @DisplayName("Scenario 5: HR applies RESTRICTED_HOLIDAY and COMP_OFF on behalf of employee — deducts correct quotas, not Casual Leave")
     void testApplyOnBehalfByHrRestrictedHolidayAndCompOff() {
         int year = LocalDate.now().getYear();
-        LocalDate testDate = LocalDate.now().plusDays(20);
+        LocalDate nextMon = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (nextMon.plusDays(14).getYear() != year) {
+            nextMon = LocalDate.of(year, 3, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        }
+        LocalDate testDate = nextMon.plusDays(7);
 
         // Seed active published restricted holiday on testDate for policy validation
-        HolidayList hl = holidayListRepository.findAll().stream().findFirst().orElseGet(() ->
-                holidayListRepository.save(HolidayList.builder().name("Test List").year(year).active(true).published(true).build()));
+        HolidayList hl = holidayListRepository.findAll().stream()
+                .filter(l -> Integer.valueOf(year).equals(l.getYear()) && "ALL".equalsIgnoreCase(l.getApplicableGroup()))
+                .findFirst()
+                .orElseGet(() -> holidayListRepository.save(HolidayList.builder()
+                        .name("Test List " + year)
+                        .year(year)
+                        .applicableGroup("ALL")
+                        .active(true)
+                        .published(true)
+                        .build()));
         hl.setPublished(true);
         hl.setActive(true);
+        hl.setApplicableGroup("ALL");
         holidayListRepository.save(hl);
 
         holidayRepository.save(Holiday.builder()
@@ -329,7 +346,7 @@ public class LeavePolicyAndCancellationTest {
         employeeLeaveQuotaRepository.save(compOffQuota);
 
         // 3. HR logs a COMP_OFF on behalf of the employee
-        LocalDate compOffDate = LocalDate.now().plusDays(25);
+        LocalDate compOffDate = testDate.plusDays(3); // Thursday in same week
         LeaveRequest compOffRequest = LeaveRequest.builder()
                 .employeeId(testEmployee.getId())
                 .leaveType("COMP_OFF")
@@ -353,5 +370,62 @@ public class LeavePolicyAndCancellationTest {
         LeaveBalance balanceAfterCompOff = leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year);
         assertEquals(0.0, balanceAfterCompOff.getCasualLeaveUsed(), "Casual leave used must still remain 0.0");
         assertEquals(6.0, balanceAfterCompOff.getCasualLeaveRemaining(), "Casual leave remaining must still remain 6.0");
+    }
+
+    @Test
+    @DisplayName("Regression: Intra-day time-based permissions reject multi-day date spans")
+    void testTimeBasedPermissionRejectsMultiDaySpan() {
+        LocalDate nextMon = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (nextMon.plusDays(1).getYear() != LocalDate.now().getYear()) {
+            nextMon = LocalDate.of(LocalDate.now().getYear(), 2, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        }
+
+        LeaveRequest multiDayBreak = LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("SHORT_BREAK")
+                .startDate(nextMon)
+                .endDate(nextMon.plusDays(1))
+                .startTime(LocalTime.of(10, 0))
+                .endTime(LocalTime.of(11, 0))
+                .reason("Multi-day short break exploit attempt")
+                .build();
+
+        assertThrows(IllegalArgumentException.class, () -> leaveService.applyForLeave(multiDayBreak));
+    }
+
+    @Test
+    @DisplayName("Regression: LOP leave type is treated as UNPAID (never deducts Casual balance) and CANCEL_REQUESTED stays active")
+    void testLopDoesNotDeductCasualAndCancelRequestedRemainsActive() {
+        int year = LocalDate.now().getYear();
+        LeaveBalance bal = leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year);
+        bal.setCasualLeaveQuota(6.0);
+        bal.setCasualLeaveUsed(6.0); // 0 casual remaining
+        leaveBalanceRepository.save(bal);
+
+        LocalDate nextMon = LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY));
+        if (nextMon.plusDays(3).getYear() != year) {
+            nextMon = LocalDate.of(year, 2, 1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY));
+        }
+
+        // Apply LOP even when Casual balance = 0 -> must succeed without touching Casual
+        LeaveRequest lopReq = LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("LOP")
+                .startDate(nextMon)
+                .endDate(nextMon)
+                .reason("Unpaid day off")
+                .build();
+        LeaveRequest savedLop = leaveService.applyForLeave(lopReq);
+        LeaveRequest approvedLop = leaveService.updateStatus(savedLop.getId(), "APPROVED", null, hrManager.getId());
+        assertEquals("APPROVED", approvedLop.getStatus());
+
+        LeaveBalance afterLop = leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year);
+        assertEquals(6.0, afterLop.getCasualLeaveUsed(), "Casual leave used must stay 6.0 for LOP");
+
+        // Employee requests cancellation -> status is CANCEL_REQUESTED, still counted as effective approved leave
+        LeaveRequest cancelReq = leaveService.cancelLeaveRequest(approvedLop.getId(), testEmployee.getId());
+        assertEquals("CANCEL_REQUESTED", cancelReq.getStatus());
+        assertTrue(leaveRequestRepository.isEmployeeOnApprovedLeave(testEmployee.getId(), nextMon));
+        assertFalse(leaveRequestRepository.findApprovedLeavesForEmployeeInRange(testEmployee.getId(), nextMon, nextMon).isEmpty());
     }
 }

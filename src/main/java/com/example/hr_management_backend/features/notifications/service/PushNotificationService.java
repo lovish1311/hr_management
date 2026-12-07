@@ -104,6 +104,9 @@ public class PushNotificationService {
         final int batchSize = 500;
         List<String> staleTokens = new ArrayList<>();
 
+        int transientFailures = 0;
+        String lastErrorMessage = null;
+
         for (int i = 0; i < tokens.size(); i += batchSize) {
             List<String> batch = tokens.subList(i, Math.min(i + batchSize, tokens.size()));
 
@@ -127,22 +130,34 @@ public class PushNotificationService {
                     List<SendResponse> responses = response.getResponses();
                     for (int j = 0; j < responses.size(); j++) {
                         if (!responses.get(j).isSuccessful()) {
-                            MessagingErrorCode errorCode = responses.get(j).getException().getMessagingErrorCode();
+                            FirebaseMessagingException fme = responses.get(j).getException();
+                            MessagingErrorCode errorCode = fme != null ? fme.getMessagingErrorCode() : null;
                             if (errorCode == MessagingErrorCode.UNREGISTERED ||
                                 errorCode == MessagingErrorCode.INVALID_ARGUMENT) {
                                 staleTokens.add(batch.get(j));
+                            } else {
+                                transientFailures++;
+                                lastErrorMessage = fme != null ? fme.getMessage() : "FCM delivery failure";
                             }
                         }
                     }
                 }
             } catch (FirebaseMessagingException e) {
                 log.error("[PushNotificationService] Failed to dispatch FCM multicast batch: {}", e.getMessage(), e);
+                if (!staleTokens.isEmpty()) {
+                    purgeStaleTokens(staleTokens);
+                }
+                throw new IllegalStateException("FCM multicast dispatch failed: " + e.getMessage(), e);
             }
         }
 
         // Clean up stale tokens asynchronously to maintain DB cleanliness & query performance
         if (!staleTokens.isEmpty()) {
             purgeStaleTokens(staleTokens);
+        }
+
+        if (transientFailures > 0) {
+            throw new IllegalStateException("FCM multicast dispatch encountered " + transientFailures + " transient failure(s): " + lastErrorMessage);
         }
     }
 

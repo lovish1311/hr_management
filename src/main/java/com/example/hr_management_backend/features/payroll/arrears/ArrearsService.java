@@ -186,10 +186,11 @@ public class ArrearsService {
             String mName = cur.getMonth().name();
             int y = cur.getYear();
 
-            if (arrearsRecordRepository.existsByEmployeeIdAndSourceMonthIgnoreCaseAndSourceYear(employeeId, mName, y)) {
-                cur = cur.plusMonths(1);
-                continue;
-            }
+            BigDecimal alreadyQueued = arrearsRecordRepository
+                    .findByEmployeeIdAndSourceMonthIgnoreCaseAndSourceYear(employeeId, mName, y)
+                    .stream()
+                    .map(r -> r.getArrearsAmount() != null ? r.getArrearsAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
 
             Optional<PayrollRecord> pastRecordOpt = payrollRecordRepository
                     .findByEmployeeIdAndPayrollMonthIgnoreCaseAndPayrollYear(employeeId, mName, y);
@@ -206,14 +207,15 @@ public class ArrearsService {
                                 .divide(BigDecimal.valueOf(pastRecord.getTotalDaysInMonth()), 6, java.math.RoundingMode.HALF_UP);
                         diff = diff.multiply(proration).setScale(2, java.math.RoundingMode.HALF_UP);
                     }
-                    if (diff.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal incrementalDiff = diff.subtract(alreadyQueued);
+                    if (incrementalDiff.compareTo(BigDecimal.ZERO) > 0) {
                         ArrearsRecord record = ArrearsRecord.builder()
                                 .employeeId(employeeId)
                                 .targetMonth(currentMonth.toUpperCase())
                                 .targetYear(currentYear)
                                 .sourceMonth(mName)
                                 .sourceYear(y)
-                                .arrearsAmount(diff)
+                                .arrearsAmount(incrementalDiff)
                                 .reason("Automatic arrears from salary hike effective " + effDate + " (Differential for " + mName + " " + y + ")")
                                 .isProcessed(false)
                                 .build();

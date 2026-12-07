@@ -8,9 +8,11 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @SpringBootApplication
+@EnableScheduling
 public class HrManagementApplication {
 
     @jakarta.annotation.PostConstruct
@@ -24,6 +26,7 @@ public class HrManagementApplication {
     }
 
     @Bean
+    @org.springframework.context.annotation.Profile("!prod")
     public CommandLineRunner seedDefaultUsers(
             UserRepository userRepository,
             EmployeeRepository employeeRepository,
@@ -84,12 +87,14 @@ public class HrManagementApplication {
                 adminEmp.setEmail("admin@company.com");
                 adminEmp.setDepartment("Management");
                 adminEmp.setRole("ADMIN");
+                adminEmp.setSystemRole("SUPER_ADMIN");
                 Employee savedEmp = employeeRepository.save(adminEmp);
 
                 User adminUser = User.builder()
                         .email("admin@company.com")
                         .password(passwordEncoder.encode("admin123"))
                         .role("ADMIN")
+                        .systemRole("SUPER_ADMIN")
                         .employeeId(savedEmp.getId())
                         .build();
                 userRepository.save(adminUser);

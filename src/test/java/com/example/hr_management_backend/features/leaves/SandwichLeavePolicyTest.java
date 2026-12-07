@@ -36,23 +36,20 @@ public class SandwichLeavePolicyTest {
     public void setup() {
         holidayRepository.deleteAll();
 
-        // Fetch existing holiday list for 2026 or create if not exists
-        HolidayList hl;
-        java.util.List<HolidayList> lists = holidayListRepository.findAll();
-        if (!lists.isEmpty()) {
-            hl = lists.get(0);
-            hl.setPublished(true);
-            hl.setActive(true);
-            holidayListRepository.save(hl);
-        } else {
-            hl = HolidayList.builder()
-                    .name("Test Holiday List")
-                    .year(2026)
-                    .active(true)
-                    .published(true)
-                    .build();
-            hl = holidayListRepository.save(hl);
-        }
+        HolidayList hl = holidayListRepository.findAll().stream()
+                .filter(l -> Integer.valueOf(2026).equals(l.getYear()) && "ALL".equalsIgnoreCase(l.getApplicableGroup()))
+                .findFirst()
+                .orElseGet(() -> holidayListRepository.save(HolidayList.builder()
+                        .name("Test Holiday List 2026")
+                        .year(2026)
+                        .applicableGroup("ALL")
+                        .active(true)
+                        .published(true)
+                        .build()));
+        hl.setPublished(true);
+        hl.setActive(true);
+        hl.setApplicableGroup("ALL");
+        hl = holidayListRepository.save(hl);
         
         Holiday gh = Holiday.builder()
                 .name("Test General Holiday")
@@ -77,8 +74,8 @@ public class SandwichLeavePolicyTest {
 
         LeaveRequest saved = leaveService.applyForLeave(req);
         
-        // 6th, 7th (Sat), 8th (Sun), 9th = 4 days
-        assertEquals(4.0, saved.getTotalDays(), "Friday to Monday should be 4 days, including the weekend");
+        // Nov 6 (Fri), Nov 9 (Mon) -> excludes Nov 7 (Sat) and Nov 8 (Sun) = 2 working days
+        assertEquals(2.0, saved.getTotalDays(), "Friday to Monday should be 2 working days, excluding the weekend");
     }
 
     @Test
@@ -94,8 +91,8 @@ public class SandwichLeavePolicyTest {
 
         LeaveRequest saved = leaveService.applyForLeave(req);
         
-        // 9th to 13th inclusive is 5 days
-        assertEquals(5.0, saved.getTotalDays(), "Monday to Friday should be 5 days, including the general holiday");
+        // Nov 9 (Mon) to Nov 13 (Fri), excluding Nov 11 (General Holiday) = 4 working days
+        assertEquals(4.0, saved.getTotalDays(), "Monday to Friday should be 4 working days, excluding the general holiday");
     }
 
     @Test

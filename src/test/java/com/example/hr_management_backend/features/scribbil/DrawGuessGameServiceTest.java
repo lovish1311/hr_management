@@ -32,6 +32,7 @@ class DrawGuessGameServiceTest {
     @Mock private WordDictionaryService wordDictionaryService;
     @Mock private EmployeeRepository employeeRepository;
     @Mock private DrawGuessWebSocketSessionManager sessionManager;
+    @Mock private com.example.hr_management_backend.features.games.service.CompanyGameService companyGameService;
     @Mock private DrawGuessScoringEngine scoringEngine;
 
     @InjectMocks
@@ -62,6 +63,7 @@ class DrawGuessGameServiceTest {
     @Test
     @DisplayName("Should create Draw & Guess room and register host player")
     void testCreateRoom() {
+        when(companyGameService.isGameAvailableForRole(anyString(), any())).thenReturn(true);
         when(employeeRepository.findByEmail("lovish@company.com")).thenReturn(Optional.of(hostEmployee));
         when(roomRepository.findByRoomCode(anyString())).thenReturn(Optional.empty());
         when(roomRepository.save(any(DrawGuessRoom.class))).thenAnswer(i -> {
@@ -91,6 +93,7 @@ class DrawGuessGameServiceTest {
     @Test
     @DisplayName("Should allow employee to join room")
     void testJoinRoom() {
+        when(companyGameService.isGameAvailableForRole(anyString(), any())).thenReturn(true);
         DrawGuessRoom room = DrawGuessRoom.builder()
                 .id(10L)
                 .roomCode("DG1234")

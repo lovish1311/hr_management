@@ -44,6 +44,12 @@ public class ShortLeaveQuotaRule implements LeavePolicyRule {
             return;
         }
 
+        // 0. Single-Day Guard for Intra-Day Time Permissions
+        if (request.getStartDate() != null && request.getEndDate() != null
+                && !request.getStartDate().equals(request.getEndDate())) {
+            throw new IllegalArgumentException("Intra-day permissions (Short Break, Early Out, Late Arrival) must be for a single day (startDate must equal endDate).");
+        }
+
         // 1. Mandatory Timestamps Validation (Defeats Null Injection)
         if (request.getStartTime() == null || request.getEndTime() == null) {
             throw new IllegalArgumentException("Start time and end time are required for intra-day permissions (Short Break, Early Out, Late Arrival).");
