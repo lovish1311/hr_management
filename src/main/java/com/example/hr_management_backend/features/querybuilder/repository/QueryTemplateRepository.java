@@ -14,5 +14,7 @@ public interface QueryTemplateRepository extends JpaRepository<QueryTemplate, Lo
     @Query("SELECT q FROM QueryTemplate q WHERE q.isPublic = true OR q.createdByEmployeeId = :employeeId ORDER BY q.createdAt DESC")
     List<QueryTemplate> findAccessibleTemplates(@Param("employeeId") Long employeeId);
 
+    List<QueryTemplate> findAllByOrderByCreatedAtDesc();
+
     List<QueryTemplate> findByCategory(String category);
 }

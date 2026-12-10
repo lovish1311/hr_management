@@ -1,6 +1,6 @@
 # TeamJoy - Backend Service
 
-[![Spring Boot 3.x](https://img.shields.io/badge/Spring%20Boot-3.x%20%2F%204.x-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring Boot 4.1.0](https://img.shields.io/badge/Spring%20Boot-4.1.0-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Java 17](https://img.shields.io/badge/Java-17-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15%2B-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![HikariCP](https://img.shields.io/badge/Pool-HikariCP-00599C?style=for-the-badge)](https://github.com/brettwooldridge/HikariCP)
@@ -35,12 +35,13 @@ The codebase under `src/main/java/com/example/hr_management_backend/features/` i
 | Domain | Key Components & Responsibilities |
 |---|---|
 | **`auth`** | Token validation, onboarding verification, CSPRNG temporary password hashing, role checks. |
-| **`attendance`** | Biometric Excel parsing via Python pipe, manual punches, shift calculation, deduplication. |
+| **`attendance`** | Biometric Excel parsing & streaming via Apache POI (`WorkbookFactory` / `SXSSFWorkbook`), manual punches, shift calculation, deduplication. |
 | **`employees`** | Directory records, org hierarchy, department assignments, lifecycle states. |
 | **`leaves`** | Multi-tier approvals, policy validation, quota deduction, event sync with attendance. |
 | **`payroll`** | Salary structures, payslip generation, tax regime strategies (Old vs. New), arrears. |
 | **`banners`** | Broadcast announcements, optimistic locking via `@Version`, microsecond active filtering. |
 | **`scribbil` & `tambola`** | Multi-player interactive session managers with STOMP broadcasting and score counters. |
+| **`performance` & `recruitment`** | Minimal backend CRUD stubs (planned UI; no Flutter screens yet). |
 
 ---
 

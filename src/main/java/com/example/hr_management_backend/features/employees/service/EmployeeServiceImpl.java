@@ -109,6 +109,8 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Transactional
     @CacheEvict(value = {"employees", "employee_details"}, allEntries = true)
     public Employee createEmployee(Employee employee) {
+        // Prevent client-supplied ID from overwriting an existing record
+        employee.setId(null);
         String rawRole = employee.getRole() != null ? employee.getRole().trim().toUpperCase().replace("ROLE_", "") : "EMPLOYEE";
         String rawSystemRole = employee.getSystemRole() != null ? employee.getSystemRole().trim().toUpperCase().replace("ROLE_", "") : "NONE";
 
@@ -265,6 +267,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             } catch (Exception e) {
                 log.warn("Failed to dispatch deactivation WebSocket event for employeeId {}: {}", employee.getId(), e.getMessage());
             }
+            detachManagerAndClearOpenApprovals(employee.getId());
         } else if ("ACTIVE".equalsIgnoreCase(employeeDetails.getStatus())) {
             userRepository.findByEmail(employee.getEmail()).ifPresent(u -> {
                 if ("DEACTIVATED".equalsIgnoreCase(u.getAccountStatus())) {
@@ -536,6 +539,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Transactional
     @CacheEvict(value = {"employees", "employee_details", "user_authorities"}, allEntries = true)
     public void deleteEmployee(Long id) {
+        detachManagerAndClearOpenApprovals(id);
         employeeRepository.findById(id).ifPresent(emp -> {
             jwtUtils.revokeUserTokens(emp.getEmail());
             userRepository.findByEmail(emp.getEmail()).ifPresent(u -> {
@@ -546,6 +550,33 @@ public class EmployeeServiceImpl implements EmployeeService {
         });
         employeeAuthorityRepository.deleteByEmployeeId(id);
         employeeRepository.deleteById(id);
+    }
+
+    /**
+     * Detaches direct subordinates and clears stale pending approver references so
+     * deleting or deactivating a manager never fails FK checks or strands leave routing.
+     */
+    private void detachManagerAndClearOpenApprovals(Long managerId) {
+        if (managerId == null) return;
+        List<Employee> reportees = employeeRepository.findByManagerId(managerId);
+        if (!reportees.isEmpty()) {
+            reportees.forEach(r -> r.setManager(null));
+            employeeRepository.saveAll(reportees);
+            List<Long> reporteeIds = reportees.stream().map(Employee::getId).toList();
+            var openLeaves = leaveRequestRepository.findOpenRequestsForManagerOrEmployees(managerId, reporteeIds);
+            if (!openLeaves.isEmpty()) {
+                openLeaves.forEach(lr -> lr.setApprovedBy(null));
+                leaveRequestRepository.saveAll(openLeaves);
+            }
+            log.info("[Employee Manager Detach] Detached {} subordinates and cleared {} open approver refs for managerId={}",
+                    reportees.size(), openLeaves.size(), managerId);
+        } else {
+            var openLeaves = leaveRequestRepository.findOpenRequestsByApprovedBy(managerId);
+            if (!openLeaves.isEmpty()) {
+                openLeaves.forEach(lr -> lr.setApprovedBy(null));
+                leaveRequestRepository.saveAll(openLeaves);
+            }
+        }
     }
 
     private String computeTodayStatus(Employee employee) {
@@ -885,24 +916,34 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .build();
 
         // ── PII MASKING DEFENSE-IN-DEPTH ──────────────────────────────────────────
-        // Only SUPER_ADMIN, ADMIN, HR, or the employee themselves can see sensitive PII.
+        // Only SUPER_ADMIN, ADMIN, HR, direct manager (for operational fields), or the employee themselves see sensitive data.
         org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        boolean hasHttpAuth = auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal());
         boolean isPrivilegedOrSelf = false;
-        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getPrincipal())) {
+        boolean isDirectManager = false;
+        if (hasHttpAuth) {
             boolean hasPrivilege = auth.getAuthorities().stream().anyMatch(a ->
                     "ROLE_SUPER_ADMIN".equals(a.getAuthority())
                     || "ROLE_ADMIN".equals(a.getAuthority())
                     || "ROLE_HR".equals(a.getAuthority())
             );
             boolean isSelf = false;
+            String callerEmail = null;
             Object principal = auth.getPrincipal();
             if (principal instanceof com.example.hr_management_backend.core.security.UserPrincipal up) {
                 isSelf = up.getEmployeeId() != null && up.getEmployeeId().equals(employee.getId());
-                if (!isSelf && up.getEmail() != null && employee.getEmail() != null) {
-                    isSelf = up.getEmail().trim().equalsIgnoreCase(employee.getEmail().trim());
+                callerEmail = up.getEmail();
+                if (!isSelf && callerEmail != null && employee.getEmail() != null) {
+                    isSelf = callerEmail.trim().equalsIgnoreCase(employee.getEmail().trim());
                 }
-            } else if (auth.getName() != null && employee.getEmail() != null) {
-                isSelf = auth.getName().trim().equalsIgnoreCase(employee.getEmail().trim());
+            } else if (auth.getName() != null) {
+                callerEmail = auth.getName();
+                if (employee.getEmail() != null) {
+                    isSelf = callerEmail.trim().equalsIgnoreCase(employee.getEmail().trim());
+                }
+            }
+            if (callerEmail != null && employee.getManager() != null && employee.getManager().getEmail() != null) {
+                isDirectManager = callerEmail.trim().equalsIgnoreCase(employee.getManager().getEmail().trim());
             }
             isPrivilegedOrSelf = hasPrivilege || isSelf;
         }
@@ -914,6 +955,17 @@ public class EmployeeServiceImpl implements EmployeeService {
             dto.setEmergencyContactName(null);
             dto.setEmergencyContactPhone(null);
             dto.setBiometricName(null);
+            if (hasHttpAuth && !isDirectManager) {
+                dto.setLateArrivalAllowedUntil(null);
+                dto.setEarlyOutAllowedAfter(null);
+                dto.setLeaveBalance(null);
+                dto.setTodayAttendanceStatus(null);
+                dto.setTodayAttendanceStatusFormatted(null);
+                dto.setIsActivated(null);
+                dto.setAccountStatus(null);
+                dto.setAccountStatusFormatted(null);
+                dto.setAuthorities(java.util.Collections.emptyList());
+            }
         }
 
         return dto;

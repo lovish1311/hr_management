@@ -16,12 +16,12 @@ import java.util.Map;
 
 @RestController
 @RequestMapping({"/api/v1/leaves", "/api/leaves"})
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class LeaveController {
 
     private final LeaveService leaveService;
     private final com.example.hr_management_backend.features.leaves.service.LeaveCarryoverService leaveCarryoverService;
+    private final org.springframework.core.env.Environment environment;
 
     @PostMapping("/apply")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER', 'EMPLOYEE')")
@@ -164,6 +164,7 @@ public class LeaveController {
     @DeleteMapping("/clear/all")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
     public ResponseEntity<Map<String, String>> clearAllLeaveData() {
+        rejectClearInProd();
         leaveService.clearAllLeaveData();
         return ResponseEntity.ok(Map.of("message", "All leave requests, permissions, short breaks, and balances cleared successfully across all employees."));
     }
@@ -171,8 +172,16 @@ public class LeaveController {
     @DeleteMapping("/clear/employee/{employeeId}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
     public ResponseEntity<Map<String, String>> clearEmployeeLeaveData(@PathVariable Long employeeId) {
+        rejectClearInProd();
         leaveService.clearEmployeeLeaveData(employeeId);
         return ResponseEntity.ok(Map.of("message", "All leave requests, permissions, short breaks, and balance reset successfully for employee ID " + employeeId));
+    }
+
+    private void rejectClearInProd() {
+        if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Clear-data endpoints are only available in debug/non-production mode.");
+        }
     }
 
     @PostMapping("/admin/trigger-carryover")

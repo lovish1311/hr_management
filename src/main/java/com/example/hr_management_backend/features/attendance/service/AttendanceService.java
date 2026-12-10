@@ -70,18 +70,18 @@ public class AttendanceService {
             attendance.setCheckInTime(effectiveInTime);
         }
 
-        // Determine late arrival status
+        // Determine late arrival status (apply half-day Session 1 offset BEFORE chaining time-based permissions)
         LocalTime lateCutoff = emp.getLateArrivalAllowedUntil() != null
                 ? emp.getLateArrivalAllowedUntil()
                 : getUniversalLateCutoff();
 
-        LocalTime permissibleCutoff = resolvePermissibleLateCutoff(lateCutoff, approvedLeaves);
         if (halfDayLeave != null && !isSession2HalfDay(halfDayLeave)) {
             LocalTime afternoonCutoff = getUniversalLunchEnd().plusMinutes(getLateArrivalGraceMinutes());
-            if (afternoonCutoff.isAfter(permissibleCutoff)) {
-                permissibleCutoff = afternoonCutoff;
+            if (afternoonCutoff.isAfter(lateCutoff)) {
+                lateCutoff = afternoonCutoff;
             }
         }
+        LocalTime permissibleCutoff = resolvePermissibleLateCutoff(lateCutoff, approvedLeaves);
 
         String status;
         if (attendance.getCheckInTime().isAfter(permissibleCutoff)) {
@@ -116,38 +116,9 @@ public class AttendanceService {
         }
 
         attendance.setCheckOutTime(effectiveOutTime);
-        int totalMinutes = calculateWorkingMinutes(attendance.getCheckInTime(), effectiveOutTime);
-        attendance.setTotalWorkingMinutes(totalMinutes);
-
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
-        final LocalTime baseEarlyCutoff = (emp != null && emp.getEarlyOutAllowedAfter() != null)
-                ? emp.getEarlyOutAllowedAfter()
-                : getUniversalEarlyCutoff();
-
         List<LeaveRequest> approvedLeaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(employeeId, today, today);
-        LeaveRequest halfDayLeave = approvedLeaves.stream()
-                .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType())
-                        && !isWfh(l.getLeaveType()) && l.getTotalDays() != null && l.getTotalDays() == 0.5)
-                .findFirst().orElse(null);
-
-        LocalTime earlyCutoff = resolvePermissibleEarlyCutoff(baseEarlyCutoff, approvedLeaves);
-        if (halfDayLeave != null && isSession2HalfDay(halfDayLeave)) {
-            LocalTime session1End = getUniversalLunchStart();
-            if (session1End.isBefore(earlyCutoff)) {
-                earlyCutoff = session1End;
-            }
-        }
-
-        int minRequiredMinutes = (halfDayLeave != null) ? 180 : 240;
-
-        // Duration threshold: < minRequiredMinutes (4h full / 3h half-day) -> HALF_DAY
-        if (totalMinutes < minRequiredMinutes) {
-            attendance.setStatus("HALF_DAY");
-        } else if (!"LATE".equals(attendance.getStatus()) && effectiveOutTime.isBefore(earlyCutoff)) {
-            attendance.setStatus("LATE");
-        } else if (halfDayLeave != null && !"LATE".equals(attendance.getStatus())) {
-            attendance.setStatus("HALF_DAY_LEAVE");
-        }
+        evaluateAndApplyDayStatus(attendance, emp, approvedLeaves);
 
         return attendanceRepository.save(attendance);
     }
@@ -271,12 +242,18 @@ public class AttendanceService {
                             .sum();
                     if (totalRemainingDays >= 1.0) {
                         attendance.setStatus("ON_LEAVE");
+                        attendanceRepository.save(attendance);
                     } else if (totalRemainingDays == 0.5) {
-                        attendance.setStatus("HALF_DAY_LEAVE");
+                        if (attendance.getCheckInTime() != null || attendance.getCheckOutTime() != null) {
+                            reEvaluateAttendance(employeeId, dateToSync);
+                        } else {
+                            attendance.setStatus("HALF_DAY_LEAVE");
+                            attendanceRepository.save(attendance);
+                        }
                     } else if (hasWfh) {
                         attendance.setStatus("PRESENT (WFH)");
+                        attendanceRepository.save(attendance);
                     }
-                    attendanceRepository.save(attendance);
                     log.info("Preserved remaining approved leave status ({}) for employeeId={} on date={}",
                             attendance.getStatus(), employeeId, dateToSync);
                     return;
@@ -284,6 +261,8 @@ public class AttendanceService {
 
                 if ("ON_LEAVE".equalsIgnoreCase(attendance.getStatus())
                         || "HALF_DAY_LEAVE".equalsIgnoreCase(attendance.getStatus())
+                        || "PAID_LEAVE".equalsIgnoreCase(attendance.getStatus())
+                        || "LOP_LEAVE".equalsIgnoreCase(attendance.getStatus())
                         || "PRESENT (WFH)".equalsIgnoreCase(attendance.getStatus())) {
                     if (attendance.getCheckInTime() != null || attendance.getCheckOutTime() != null) {
                         reEvaluateAttendance(employeeId, dateToSync);
@@ -314,75 +293,72 @@ public class AttendanceService {
             Employee matched = employeeRepository.findById(employeeId).orElse(null);
             if (matched == null) return;
 
-            // Fetch approved leaves for this date
             List<LeaveRequest> approvedLeaves = leaveRequestRepository.findApprovedLeavesForEmployeeInRange(employeeId, date, date);
-            LeaveRequest halfDayLeave = approvedLeaves.stream()
-                    .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType())
-                            && !isWfh(l.getLeaveType()) && l.getTotalDays() != null && l.getTotalDays() == 0.5)
-                    .findFirst().orElse(null);
+            evaluateAndApplyDayStatus(attendance, matched, approvedLeaves);
 
-            LocalTime firstIn = attendance.getCheckInTime();
-            LocalTime lastOut = attendance.getCheckOutTime();
-            String status = attendance.getStatus();
-
-            // Evaluate Late Arrival across all approved time-based permissions (supports multiple/chained breaks)
-            LocalTime effectiveLateCutoff = getUniversalLateCutoff();
-            if (matched.getLateArrivalAllowedUntil() != null) {
-                effectiveLateCutoff = matched.getLateArrivalAllowedUntil();
-            }
-
-            if (firstIn != null) {
-                LocalTime permissibleLate = resolvePermissibleLateCutoff(effectiveLateCutoff, approvedLeaves);
-                if (halfDayLeave != null && !isSession2HalfDay(halfDayLeave)) {
-                    LocalTime afternoonCutoff = getUniversalLunchEnd().plusMinutes(getLateArrivalGraceMinutes());
-                    if (afternoonCutoff.isAfter(permissibleLate)) {
-                        permissibleLate = afternoonCutoff;
-                    }
-                }
-                status = firstIn.isAfter(permissibleLate) ? "LATE" : "PRESENT";
-            } else {
-                status = "UNEXCUSED_ABSENT";
-            }
-
-            // Evaluate Early Out independently across all approved time-based permissions!
-            if ("PRESENT".equals(status) && lastOut != null) {
-                LocalTime effectiveEarlyCutoff = getUniversalEarlyCutoff();
-                if (matched.getEarlyOutAllowedAfter() != null) {
-                    effectiveEarlyCutoff = matched.getEarlyOutAllowedAfter();
-                }
-
-                LocalTime permissibleEarly = resolvePermissibleEarlyCutoff(effectiveEarlyCutoff, approvedLeaves);
-                if (halfDayLeave != null && isSession2HalfDay(halfDayLeave)) {
-                    LocalTime session1End = getUniversalLunchStart();
-                    if (session1End.isBefore(permissibleEarly)) {
-                        permissibleEarly = session1End;
-                    }
-                }
-
-                if (lastOut.isBefore(permissibleEarly)) {
-                    status = "LATE";
-                }
-            }
-
-            // Enforce net work-hour floor (minimum 4 hours / 240 mins; 3 hours / 180 mins for half-day) to prevent Ghost Attendance exploit
-            if ("PRESENT".equals(status) && firstIn != null && lastOut != null) {
-                int totalMinutes = calculateWorkingMinutes(firstIn, lastOut);
-                attendance.setTotalWorkingMinutes(totalMinutes);
-                int minRequired = (halfDayLeave != null) ? 180 : 240;
-                if (totalMinutes < minRequired) {
-                    status = "HALF_DAY";
-                } else if (halfDayLeave != null) {
-                    status = "HALF_DAY_LEAVE";
-                }
-            } else if ("PRESENT".equals(status) && halfDayLeave != null) {
-                status = "HALF_DAY_LEAVE";
-            }
-
-            // Update the attendance record
-            attendance.setStatus(status);
             attendanceRepository.save(attendance);
-            log.info("Retroactively re-evaluated attendance for employeeId={}, date={} -> status={}", employeeId, date, status);
+            log.info("Retroactively re-evaluated attendance for employeeId={}, date={} -> status={}",
+                    employeeId, date, attendance.getStatus());
         });
+    }
+
+    private void evaluateAndApplyDayStatus(Attendance attendance, Employee matched, List<LeaveRequest> approvedLeaves) {
+        LeaveRequest halfDayLeave = approvedLeaves.stream()
+                .filter(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType()) && !isLateArrival(l.getLeaveType())
+                        && !isWfh(l.getLeaveType()) && l.getTotalDays() != null && l.getTotalDays() == 0.5)
+                .findFirst().orElse(null);
+
+        LocalTime firstIn = attendance.getCheckInTime();
+        LocalTime lastOut = attendance.getCheckOutTime();
+        if (firstIn == null) {
+            attendance.setStatus("UNEXCUSED_ABSENT");
+            return;
+        }
+
+        LocalTime effectiveLateCutoff = (matched != null && matched.getLateArrivalAllowedUntil() != null)
+                ? matched.getLateArrivalAllowedUntil()
+                : getUniversalLateCutoff();
+        if (halfDayLeave != null && !isSession2HalfDay(halfDayLeave)) {
+            LocalTime afternoonCutoff = getUniversalLunchEnd().plusMinutes(getLateArrivalGraceMinutes());
+            if (afternoonCutoff.isAfter(effectiveLateCutoff)) {
+                effectiveLateCutoff = afternoonCutoff;
+            }
+        }
+        LocalTime permissibleLate = resolvePermissibleLateCutoff(effectiveLateCutoff, approvedLeaves);
+        boolean isLateArrival = firstIn.isAfter(permissibleLate);
+
+        boolean isEarlyDeparture = false;
+        if (lastOut != null) {
+            LocalTime effectiveEarlyCutoff = (matched != null && matched.getEarlyOutAllowedAfter() != null)
+                    ? matched.getEarlyOutAllowedAfter()
+                    : getUniversalEarlyCutoff();
+            if (halfDayLeave != null && isSession2HalfDay(halfDayLeave)) {
+                LocalTime session1End = getUniversalLunchStart();
+                if (session1End.isBefore(effectiveEarlyCutoff)) {
+                    effectiveEarlyCutoff = session1End;
+                }
+            }
+            LocalTime permissibleEarly = resolvePermissibleEarlyCutoff(effectiveEarlyCutoff, approvedLeaves);
+            isEarlyDeparture = lastOut.isBefore(permissibleEarly);
+        }
+
+        if (lastOut != null) {
+            int totalMinutes = calculateWorkingMinutes(firstIn, lastOut);
+            attendance.setTotalWorkingMinutes(totalMinutes);
+            int minRequired = (halfDayLeave != null) ? 180 : 240;
+            if (totalMinutes < minRequired) {
+                attendance.setStatus("HALF_DAY");
+                return;
+            }
+        }
+
+        if (isLateArrival || isEarlyDeparture) {
+            attendance.setStatus("LATE");
+        } else if (halfDayLeave != null) {
+            attendance.setStatus("HALF_DAY_LEAVE");
+        } else {
+            attendance.setStatus("PRESENT");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -398,7 +374,10 @@ public class AttendanceService {
 
         Optional<Employee> empOpt = employeeRepository.findById(employeeId);
         LocalTime customLateCutoff = empOpt.map(Employee::getLateArrivalAllowedUntil).orElse(null);
+        LocalTime customEarlyCutoff = empOpt.map(Employee::getEarlyOutAllowedAfter).orElse(null);
         LocalTime defaultLateCutoff = customLateCutoff != null ? customLateCutoff : getUniversalLateCutoff();
+        LocalTime defaultEarlyCutoff = customEarlyCutoff != null ? customEarlyCutoff : getUniversalEarlyCutoff();
+        boolean isAttendanceTracked = !Boolean.FALSE.equals(empOpt.map(Employee::getIsAttendanceTracked).orElse(true));
         LocalDate joiningDate = empOpt.map(Employee::getJoiningDate).orElse(null);
         LocalDate relievingDate = empOpt.map(Employee::getRelievingDate).orElse(null);
 
@@ -480,7 +459,12 @@ public class AttendanceService {
                 boolean isSingleHalfDay = fullOrHalfLeaves.size() == 1
                         && fullDayLeave.getTotalDays() != null
                         && fullDayLeave.getTotalDays() == 0.5;
-                if (isWfh(fullDayLeave.getLeaveType())) {
+                boolean allWfh = fullOrHalfLeaves.stream().allMatch(l -> isWfh(l.getLeaveType()));
+                boolean allUnpaid = fullOrHalfLeaves.stream()
+                        .allMatch(l -> com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(l.getLeaveType()).isUnpaid());
+                boolean anyUnpaid = fullOrHalfLeaves.stream()
+                        .anyMatch(l -> com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(l.getLeaveType()).isUnpaid());
+                if (allWfh) {
                     status = "PRESENT";
                     statusLabel = "Present (Work From Home)";
                 } else if (isSingleHalfDay) {
@@ -489,13 +473,19 @@ public class AttendanceService {
                             ? fullDayLeave.getLeaveType().toUpperCase().replaceAll("_", " ")
                             : "Leave";
                     statusLabel = "Half Day " + typeLabel + (checkIn != null ? " (Punches Logged)" : " Leave");
-                } else if ("UNPAID".equalsIgnoreCase(fullDayLeave.getLeaveType())) {
+                } else if (allUnpaid) {
                     status = "LOP_LEAVE";
                     statusLabel = "Loss of Pay (Unpaid Leave)";
+                } else if (anyUnpaid) {
+                    status = "HALF_DAY_LEAVE";
+                    statusLabel = "Paid + LOP Half-Day Leave";
                 } else {
                     status = "PAID_LEAVE";
                     statusLabel = fullDayLeave.getLeaveType() != null ? fullDayLeave.getLeaveType().toUpperCase().replaceAll("_", " ") + " Leave" : "Approved Leave";
                 }
+            } else if (!isAttendanceTracked && checkIn == null) {
+                status = "EXEMPT";
+                statusLabel = "Exempt (Tracking Disabled)";
             } else if (attendance != null && "HALF_DAY".equalsIgnoreCase(attendance.getStatus())) {
                 status = "HALF_DAY";
                 statusLabel = "Half Day (< 4 hrs worked)";
@@ -518,7 +508,7 @@ public class AttendanceService {
                         status = "LATE";
                         statusLabel = checkIn.isAfter(defaultLateCutoff)
                                 ? "Late Check-In (" + formatTime(checkIn) + ")"
-                                : (checkOut != null && checkOut.isBefore(getUniversalEarlyCutoff())
+                                : (checkOut != null && checkOut.isBefore(defaultEarlyCutoff)
                                         ? "Early Check-Out (" + formatTime(checkOut) + ")"
                                         : "Late / Early Out");
                     } else if (checkIn.isAfter(defaultLateCutoff)) {
@@ -533,9 +523,15 @@ public class AttendanceService {
                 } else if ("PRESENT (WFH)".equalsIgnoreCase(attendance.getStatus())) {
                     status = "PRESENT";
                     statusLabel = "Present (Work From Home)";
-                } else if ("ON_LEAVE".equalsIgnoreCase(attendance.getStatus())) {
+                } else if ("ON_LEAVE".equalsIgnoreCase(attendance.getStatus()) || "PAID_LEAVE".equalsIgnoreCase(attendance.getStatus())) {
                     status = "PAID_LEAVE";
                     statusLabel = "On Leave";
+                } else if ("LOP_LEAVE".equalsIgnoreCase(attendance.getStatus())) {
+                    status = "LOP_LEAVE";
+                    statusLabel = "Loss of Pay (Unpaid Leave)";
+                } else if ("HALF_DAY_LEAVE".equalsIgnoreCase(attendance.getStatus())) {
+                    status = "HALF_DAY_LEAVE";
+                    statusLabel = "Half Day Leave";
                 } else {
                     status = "UNEXCUSED_ABSENT";
                     statusLabel = "Absent (LOP)";
@@ -660,11 +656,19 @@ public class AttendanceService {
         Map<String, Employee> fullNameMap = new HashMap<>();
 
         for (Employee emp : allEmployees) {
+            boolean isActive = !"TERMINATED".equalsIgnoreCase(emp.getStatus()) && !"INACTIVE".equalsIgnoreCase(emp.getStatus());
             if (emp.getBiometricName() != null && !emp.getBiometricName().isBlank()) {
-                biometricNameMap.put(emp.getBiometricName().replaceAll("\\s+", " ").trim().toLowerCase(), emp);
+                String bioKey = emp.getBiometricName().replaceAll("\\s+", " ").trim().toLowerCase();
+                biometricNameMap.merge(bioKey, emp, (existing, incoming) -> {
+                    boolean existingActive = !"TERMINATED".equalsIgnoreCase(existing.getStatus()) && !"INACTIVE".equalsIgnoreCase(existing.getStatus());
+                    return (!existingActive && isActive) ? incoming : existing;
+                });
             }
             String fullName = (emp.getFirstName() + " " + emp.getLastName()).replaceAll("\\s+", " ").trim().toLowerCase();
-            fullNameMap.put(fullName, emp);
+            fullNameMap.merge(fullName, emp, (existing, incoming) -> {
+                boolean existingActive = !"TERMINATED".equalsIgnoreCase(existing.getStatus()) && !"INACTIVE".equalsIgnoreCase(existing.getStatus());
+                return (!existingActive && isActive) ? incoming : existing;
+            });
         }
 
         // Internal helper to collect all punches across multiple rows/cells per employee
@@ -786,9 +790,23 @@ public class AttendanceService {
                     status = "EXEMPT";
                     statusLabel = "Tracking Disabled";
                 } else if (firstIn == null) {
-                    absentCount++;
-                    status = "UNEXCUSED_ABSENT";
-                    statusLabel = "Absent (No Punches)";
+                    List<LeaveRequest> approvedLeaves = approvedLeavesMap.getOrDefault(matched.getId(), List.of());
+                    boolean hasWfh = approvedLeaves.stream().anyMatch(l -> isWfh(l.getLeaveType()));
+                    boolean hasOtherLeave = approvedLeaves.stream()
+                            .anyMatch(l -> !isShortBreak(l.getLeaveType()) && !isEarlyOut(l.getLeaveType())
+                                    && !isLateArrival(l.getLeaveType()) && !isWfh(l.getLeaveType()));
+                    if (hasWfh) {
+                        presentCount++;
+                        status = "PRESENT (WFH)";
+                        statusLabel = "Present (WFH Approved)";
+                    } else if (hasOtherLeave) {
+                        status = "PAID_LEAVE";
+                        statusLabel = "On Approved Leave";
+                    } else {
+                        absentCount++;
+                        status = "UNEXCUSED_ABSENT";
+                        statusLabel = "Absent (No Punches)";
+                    }
                 } else {
                     // Check active approved leaves for short break / early out / full day leave (using pre-fetched map)
                     List<LeaveRequest> approvedLeaves = approvedLeavesMap.getOrDefault(matched.getId(), List.of());
@@ -892,10 +910,12 @@ public class AttendanceService {
                                 && nonWfhFullOrHalfLeaves.get(0).getTotalDays() != null
                                 && nonWfhFullOrHalfLeaves.get(0).getTotalDays() == 0.5;
                         boolean isUnpaid = nonWfhFullOrHalfLeaves.stream()
-                                .allMatch(l -> "UNPAID".equalsIgnoreCase(l.getLeaveType()) || "LOP".equalsIgnoreCase(l.getLeaveType()));
+                                .allMatch(l -> com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(l.getLeaveType()).isUnpaid());
                         if (isSingleHalfDay) {
                             status = "HALF_DAY_LEAVE";
-                            statusLabel = "Half Day Leave (Punches Logged)";
+                            statusLabel = (firstIn != null || lastOut != null)
+                                    ? "Half Day Leave (Punches Logged)"
+                                    : "Half Day Leave (No Punches)";
                         } else if (isUnpaid) {
                             status = "LOP_LEAVE";
                             statusLabel = "On Unpaid Leave (Punches Logged)";

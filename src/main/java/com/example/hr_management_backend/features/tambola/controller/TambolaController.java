@@ -19,7 +19,6 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequestMapping({"/api/v1/tambola", "/api/tambola"})
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class TambolaController {
 

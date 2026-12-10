@@ -17,7 +17,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping({"/api/v1/employees", "/api/employees"})
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class EmployeeController {
 
@@ -30,8 +29,9 @@ public class EmployeeController {
     }
 
     @GetMapping
-    public ResponseEntity<List<EmployeeSummaryDto>> getAllEmployees() {
-        return ResponseEntity.ok(employeeService.getAllEmployeesSummary());
+    public ResponseEntity<List<EmployeeSummaryDto>> getAllEmployees(
+            org.springframework.security.core.Authentication auth) {
+        return ResponseEntity.ok(scopeSummariesForCaller(employeeService.getAllEmployeesSummary(), auth));
     }
 
     @GetMapping("/search")
@@ -39,8 +39,62 @@ public class EmployeeController {
             @RequestParam(required = false) String query,
             @RequestParam(required = false) String department,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        return ResponseEntity.ok(employeeService.searchEmployees(query, department, page, size));
+            @RequestParam(defaultValue = "10") int size,
+            org.springframework.security.core.Authentication auth) {
+        Page<EmployeeSummaryDto> result = employeeService.searchEmployees(query, department, page, size);
+        if (isDirectorySensitiveViewer(auth)) {
+            return ResponseEntity.ok(result);
+        }
+        String callerEmail = auth != null ? auth.getName() : null;
+        return ResponseEntity.ok(result.map(dto -> redactSummaryIfNeeded(dto, callerEmail)));
+    }
+
+    private boolean isDirectorySensitiveViewer(org.springframework.security.core.Authentication auth) {
+        if (auth == null || !auth.isAuthenticated() || "anonymousUser".equals(auth.getPrincipal())) {
+            return false;
+        }
+        return auth.getAuthorities().stream().anyMatch(a ->
+                "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                        || "ROLE_ADMIN".equals(a.getAuthority())
+                        || "ROLE_HR".equals(a.getAuthority())
+                        || "ROLE_MANAGER".equals(a.getAuthority()));
+    }
+
+    private List<EmployeeSummaryDto> scopeSummariesForCaller(
+            List<EmployeeSummaryDto> list,
+            org.springframework.security.core.Authentication auth) {
+        if (list == null || list.isEmpty() || isDirectorySensitiveViewer(auth)) {
+            return list;
+        }
+        String callerEmail = auth != null ? auth.getName() : null;
+        return list.stream().map(dto -> redactSummaryIfNeeded(dto, callerEmail)).toList();
+    }
+
+    private EmployeeSummaryDto redactSummaryIfNeeded(EmployeeSummaryDto src, String callerEmail) {
+        if (callerEmail != null && src.getEmail() != null && callerEmail.trim().equalsIgnoreCase(src.getEmail().trim())) {
+            return src;
+        }
+        return EmployeeSummaryDto.builder()
+                .id(src.getId())
+                .employeeCode(src.getEmployeeCode())
+                .firstName(src.getFirstName())
+                .lastName(src.getLastName())
+                .email(src.getEmail())
+                .department(src.getDepartment())
+                .designation(src.getDesignation())
+                .role(src.getRole())
+                .roleFormatted(src.getRoleFormatted())
+                .systemRole(src.getSystemRole())
+                .status(src.getStatus())
+                .statusFormatted(src.getStatusFormatted())
+                .joiningDate(src.getJoiningDate())
+                .isAttendanceTracked(src.getIsAttendanceTracked())
+                .departmentCategory(src.getDepartmentCategory())
+                .managerId(src.getManagerId())
+                .managerName(src.getManagerName())
+                .profilePictureUrl(src.getProfilePictureUrl())
+                .authorities(java.util.Collections.emptyList())
+                .build();
     }
 
     @GetMapping("/{id}")
@@ -82,9 +136,10 @@ public class EmployeeController {
             @PathVariable Long id,
             @Valid @RequestBody com.example.hr_management_backend.features.employees.dto.ElevateEmployeeDto dto,
             org.springframework.security.core.Authentication authentication) {
-        String actorEmail = (authentication != null && authentication.getName() != null)
-                ? authentication.getName()
-                : "admin@company.com";
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication required");
+        }
+        String actorEmail = authentication.getName();
         return ResponseEntity.ok(employeeService.elevateRoleAndPermissions(id, dto, actorEmail));
     }
 
@@ -197,6 +252,7 @@ public class EmployeeController {
 
         return ResponseEntity.ok()
                 .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, contentType)
+                .header("X-Content-Type-Options", "nosniff")
                 .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "public, max-age=604800, stale-while-revalidate=86400")
                 .body(resource);
     }

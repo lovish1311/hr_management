@@ -33,12 +33,19 @@ public class QueryCompiler {
     }
 
     public CompiledQuery compile(QueryRequestDto request, int maxPageSize) {
-        String rootEntity = request.getRootEntity() != null ? request.getRootEntity().toUpperCase() : "EMPLOYEE";
+        if (request == null) {
+            throw new IllegalArgumentException("Query request cannot be null");
+        }
+        String rootEntity = request.getRootEntity() != null ? request.getRootEntity().trim().toUpperCase() : "EMPLOYEE";
+        if (!Set.of("EMPLOYEE", "ATTENDANCE", "LEAVES", "PAYROLL").contains(rootEntity)) {
+            throw new IllegalArgumentException("Unsupported root entity: " + request.getRootEntity());
+        }
         MapSqlParameterSource params = new MapSqlParameterSource();
         AtomicInteger paramIdx = new AtomicInteger(0);
 
-        // 1. Identify all referenced fields to resolve required table joins
+        // 1. Identify all referenced fields & projected aliases to resolve required joins and fan-out risk
         Set<String> referencedAliases = new HashSet<>();
+        Set<String> projectedAliases = new HashSet<>();
         List<String> selectedFieldIds = request.getSelectedFields();
         if (selectedFieldIds == null || selectedFieldIds.isEmpty()) {
             selectedFieldIds = List.of("employee.code", "employee.fullName", "employee.department", "employee.status");
@@ -48,6 +55,7 @@ public class QueryCompiler {
             QueryMetadataService.FieldDefinition def = metadataService.getField(fId);
             if (def != null) {
                 referencedAliases.add(def.getTableAlias());
+                projectedAliases.add(def.getTableAlias());
             }
         }
 
@@ -153,33 +161,43 @@ public class QueryCompiler {
             sqlAliasToFieldIdMap.put("col_0", "employee.id");
         }
 
-        // Identify primary key and 1:N fan-out risk
+        // Identify primary key and 1:N fan-out risk (exclude the root table's own alias!)
         String rootPk;
-        int childTableJoins = 0;
-        if (referencedAliases.contains("a")) childTableJoins++;
-        if (referencedAliases.contains("l")) childTableJoins++;
-        if (referencedAliases.contains("p")) childTableJoins++;
-
+        String rootOwnAlias;
         switch (rootEntity) {
             case "ATTENDANCE":
                 rootPk = "a.id";
+                rootOwnAlias = "a";
                 break;
             case "LEAVES":
                 rootPk = "l.id";
+                rootOwnAlias = "l";
                 break;
             case "PAYROLL":
                 rootPk = "p.id";
+                rootOwnAlias = "p";
                 break;
             case "EMPLOYEE":
             default:
                 rootPk = "e.id";
+                rootOwnAlias = "e";
                 break;
         }
 
-        // When multiple 1:N child entities are joined to the root, a Cartesian fan-out occurs.
-        // We enforce SELECT DISTINCT and COUNT(DISTINCT rootPk) to eliminate duplicate multiplied rows.
-        boolean requiresDistinct = ("EMPLOYEE".equalsIgnoreCase(rootEntity) && childTableJoins > 1)
-                || (!"EMPLOYEE".equalsIgnoreCase(rootEntity) && childTableJoins > 0);
+        int otherChildJoins = 0;
+        boolean hasFilterOnlyChildJoin = false;
+        for (String childAlias : List.of("a", "l", "p")) {
+            if (!childAlias.equals(rootOwnAlias) && referencedAliases.contains(childAlias)) {
+                otherChildJoins++;
+                if (!projectedAliases.contains(childAlias)) {
+                    hasFilterOnlyChildJoin = true;
+                }
+            }
+        }
+
+        // Enforce DISTINCT when multiple 1:N child tables are joined (Cartesian fan-out) or when
+        // a 1:N child table is joined purely for filtering/sorting without projecting child columns.
+        boolean requiresDistinct = otherChildJoins > 1 || hasFilterOnlyChildJoin;
 
         // 4. WHERE Clause compiled from AST FilterGroup
         String whereClause = compileFilterGroup(request.getFilterGroup(), params, paramIdx);
@@ -309,7 +327,7 @@ public class QueryCompiler {
             case "IS_NOT_NULL":
                 return expr + " IS NOT NULL";
             case "EQUALS": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, bindTypedValue(vals.get(0), def.getDataType()));
                 if ("STRING".equals(def.getDataType()) || "ENUM".equals(def.getDataType())) {
@@ -318,7 +336,7 @@ public class QueryCompiler {
                 return expr + " = :" + pName;
             }
             case "NOT_EQUALS": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, bindTypedValue(vals.get(0), def.getDataType()));
                 if ("STRING".equals(def.getDataType()) || "ENUM".equals(def.getDataType())) {
@@ -327,39 +345,40 @@ public class QueryCompiler {
                 return "(" + expr + " IS NULL OR " + expr + " != :" + pName + ")";
             }
             case "CONTAINS": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, "%" + vals.get(0).trim() + "%");
                 return expr + "::text ILIKE :" + pName;
             }
             case "STARTS_WITH": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, vals.get(0).trim() + "%");
                 return expr + "::text ILIKE :" + pName;
             }
             case "ENDS_WITH": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, "%" + vals.get(0).trim());
                 return expr + "::text ILIKE :" + pName;
             }
             case "GREATER_THAN":
             case "AFTER": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, bindTypedValue(vals.get(0), def.getDataType()));
                 return expr + " > :" + pName;
             }
             case "LESS_THAN":
             case "BEFORE": {
-                if (vals.isEmpty() || vals.get(0).isBlank()) return null;
+                if (vals.isEmpty() || vals.get(0) == null || vals.get(0).isBlank()) return null;
                 String pName = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pName, bindTypedValue(vals.get(0), def.getDataType()));
                 return expr + " < :" + pName;
             }
             case "BETWEEN": {
-                if (vals.size() < 2 || vals.get(0).isBlank() || vals.get(1).isBlank()) return null;
+                if (vals.size() < 2 || vals.get(0) == null || vals.get(0).isBlank()
+                        || vals.get(1) == null || vals.get(1).isBlank()) return null;
                 String pFrom = "p_" + paramIdx.incrementAndGet();
                 String pTo = "p_" + paramIdx.incrementAndGet();
                 params.addValue(pFrom, bindTypedValue(vals.get(0), def.getDataType()));
@@ -372,7 +391,7 @@ public class QueryCompiler {
                 List<Object> typedList = new ArrayList<>();
                 boolean isTextual = "STRING".equals(def.getDataType()) || "ENUM".equals(def.getDataType());
                 for (String v : vals) {
-                    if (!v.isBlank()) {
+                    if (v != null && !v.isBlank()) {
                         Object bound = bindTypedValue(v, def.getDataType());
                         if (isTextual && bound instanceof String) {
                             typedList.add(((String) bound).toLowerCase().trim());

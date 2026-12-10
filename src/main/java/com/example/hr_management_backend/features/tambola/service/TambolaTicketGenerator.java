@@ -3,6 +3,7 @@ package com.example.hr_management_backend.features.tambola.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Getter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
@@ -13,7 +14,16 @@ import java.util.stream.Collectors;
 public class TambolaTicketGenerator {
 
     private final SecureRandom random = new SecureRandom();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper;
+
+    @Autowired
+    public TambolaTicketGenerator(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
+    public TambolaTicketGenerator() {
+        this(new ObjectMapper());
+    }
 
     @Getter
     public static class GeneratedTicket {

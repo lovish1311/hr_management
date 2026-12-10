@@ -23,8 +23,21 @@ public class JwtUtils {
     private final java.util.concurrent.ConcurrentHashMap<String, Long> userRevocationTimeMap =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> revokedJtiMap =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private SecretKey key() {
         return Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
+    }
+
+    public void revokeTokenById(String jti, Date expiresAt) {
+        if (jti == null || jti.isBlank()) return;
+        long now = System.currentTimeMillis();
+        if (revokedJtiMap.size() > 1000) {
+            revokedJtiMap.entrySet().removeIf(e -> e.getValue() < now);
+        }
+        long expMs = expiresAt != null ? expiresAt.getTime() : (now + Math.max(jwtExpirationMs, 86_400_000L));
+        revokedJtiMap.put(jti, expMs);
     }
 
     public void revokeUserTokens(String email) {
@@ -39,6 +52,13 @@ public class JwtUtils {
     }
 
     public boolean isTokenRevoked(String email, Date issuedAt) {
+        return isTokenRevoked(email, issuedAt, null);
+    }
+
+    public boolean isTokenRevoked(String email, Date issuedAt, String jti) {
+        if (jti != null && revokedJtiMap.containsKey(jti)) {
+            return true;
+        }
         if (email == null || issuedAt == null) return false;
         Long revokedAt = userRevocationTimeMap.get(email.trim().toLowerCase());
         return revokedAt != null && issuedAt.getTime() < revokedAt;
@@ -51,6 +71,7 @@ public class JwtUtils {
                 .toList();
 
         var builder = Jwts.builder()
+                .id(java.util.UUID.randomUUID().toString())
                 .subject(userPrincipal.getUsername())
                 .claim("authorities", authorities)
                 .issuedAt(new Date())
@@ -68,6 +89,7 @@ public class JwtUtils {
 
     public String generateTokenFromEmail(String email) {
         return Jwts.builder()
+                .id(java.util.UUID.randomUUID().toString())
                 .subject(email)
                 .issuedAt(new Date())
                 .expiration(new Date((new Date()).getTime() + jwtExpirationMs))
@@ -140,7 +162,7 @@ public class JwtUtils {
             throw new JwtException("Token is null or blank");
         }
         Claims claims = Jwts.parser().verifyWith(key()).build().parseSignedClaims(token).getPayload();
-        if (isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
+        if (isTokenRevoked(claims.getSubject(), claims.getIssuedAt(), claims.getId())) {
             throw new JwtException("Token revoked");
         }
         return claims;

@@ -15,6 +15,7 @@ import com.example.hr_management_backend.features.attendance.model.Attendance;
 import com.example.hr_management_backend.features.attendance.repository.AttendanceRepository;
 import com.example.hr_management_backend.features.settings.service.SettingsService;
 import com.example.hr_management_backend.core.utils.TextFormatter;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -27,7 +28,9 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -48,28 +51,27 @@ public class LeaveService {
     private final LeaveAccrualService leaveAccrualService;
     private final LeaveCarryoverService leaveCarryoverService;
     private final com.example.hr_management_backend.features.holidays.repository.HolidayRepository holidayRepository;
+    private final ObjectMapper objectMapper;
 
     private String capturePolicySnapshot() {
         try {
-            String mode = settingsService.getSetting("time_off_policy_mode");
-            String cycle = settingsService.getSetting("time_off_cycle");
-            String sbUnit = settingsService.getSetting("time_off_short_break_unit_limit");
-            String eoUnit = settingsService.getSetting("time_off_early_out_unit_limit");
-            String laUnit = settingsService.getSetting("time_off_late_arrival_unit_limit");
-            String hourly = settingsService.getSetting("time_off_hourly_limit");
-            
-            return "{"
-                    + "\"time_off_policy_mode\":\"" + (mode != null ? mode : "") + "\","
-                    + "\"time_off_cycle\":\"" + (cycle != null ? cycle : "") + "\","
-                    + "\"time_off_short_break_unit_limit\":\"" + (sbUnit != null ? sbUnit : "") + "\","
-                    + "\"time_off_early_out_unit_limit\":\"" + (eoUnit != null ? eoUnit : "") + "\","
-                    + "\"time_off_late_arrival_unit_limit\":\"" + (laUnit != null ? laUnit : "") + "\","
-                    + "\"time_off_hourly_limit\":\"" + (hourly != null ? hourly : "") + "\""
-                    + "}";
+            Map<String, String> snapshot = new LinkedHashMap<>();
+            snapshot.put("time_off_policy_mode", safeSetting("time_off_policy_mode"));
+            snapshot.put("time_off_cycle", safeSetting("time_off_cycle"));
+            snapshot.put("time_off_short_break_unit_limit", safeSetting("time_off_short_break_unit_limit"));
+            snapshot.put("time_off_early_out_unit_limit", safeSetting("time_off_early_out_unit_limit"));
+            snapshot.put("time_off_late_arrival_unit_limit", safeSetting("time_off_late_arrival_unit_limit"));
+            snapshot.put("time_off_hourly_limit", safeSetting("time_off_hourly_limit"));
+            return objectMapper.writeValueAsString(snapshot);
         } catch (Exception e) {
             log.error("Failed to capture policy snapshot", e);
             return "{}";
         }
+    }
+
+    private String safeSetting(String key) {
+        String val = settingsService.getSetting(key);
+        return val != null ? val : "";
     }
 
     /**
@@ -83,12 +85,16 @@ public class LeaveService {
         LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndYear(employeeId, year)
                 .orElseGet(() -> {
                     double defaultRhQuota = 2.0;
+                    String setting = null;
                     try {
-                        String setting = settingsService.getSetting("restricted_holiday_allowance");
+                        setting = settingsService.getSetting("restricted_holiday_allowance");
                         if (setting != null && !setting.isBlank()) {
                             defaultRhQuota = Double.parseDouble(setting);
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        log.warn("Invalid 'restricted_holiday_allowance' setting '{}'; falling back to {}: {}",
+                                setting, defaultRhQuota, e.getMessage());
+                    }
 
                     LocalDate expiryDate = LocalDate.of(year, 3, 31);
                     boolean isExpired = LocalDate.now().isAfter(expiryDate);
@@ -313,11 +319,13 @@ public class LeaveService {
             }
         }
 
-        // Dynamically resolve assigned manager for leave routing
-        if (employee.getManager() != null) {
+        // Dynamically resolve active assigned manager for leave routing
+        if (isManagerActive(employee.getManager())) {
             request.setApprovedBy(employee.getManager().getId());
             log.info("Leave request routed dynamically to assigned manager: {} (ID: {})",
                     employee.getManager().getFirstName() + " " + employee.getManager().getLastName(), employee.getManager().getId());
+        } else {
+            request.setApprovedBy(null);
         }
 
         if (request.getLeaveType() == null || request.getLeaveType().isBlank()) {
@@ -403,7 +411,7 @@ public class LeaveService {
 
         LeaveRequest saved = leaveRequestRepository.save(request);
         try {
-            if (employee.getManager() != null && employee.getManager().getEmail() != null) {
+            if (isManagerActive(employee.getManager()) && employee.getManager().getEmail() != null) {
                 emailOutboxService.sendLeaveAppliedNotification(
                         employee.getManager().getEmail(),
                         employee.getManager().getFirstName() + " " + employee.getManager().getLastName(),
@@ -428,18 +436,22 @@ public class LeaveService {
     @Transactional
     @CacheEvict(value = "leave_balances", allEntries = true)
     public LeaveRequest updateStatus(Long requestId, String status, String rejectionReason, Long approverId) {
-        String email = "admin@company.com"; // default fallback for tests & super admin
-        if (approverId != null) {
-            email = employeeRepository.findById(approverId)
-                    .map(Employee::getEmail)
-                    .orElse("admin@company.com");
+        if (approverId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Approver ID is required");
         }
+        String email = employeeRepository.findById(approverId)
+                .map(Employee::getEmail)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException(
+                        "Approver profile not found or has been removed: " + approverId));
         return updateStatus(requestId, status, rejectionReason, email);
     }
 
     @Transactional
     @CacheEvict(value = "leave_balances", allEntries = true)
     public LeaveRequest updateStatus(Long requestId, String status, String rejectionReason, String actorEmail) {
+        if (actorEmail == null || actorEmail.isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("Authenticated actor is required");
+        }
         LeaveRequest request = leaveRequestRepository.findById(requestId)
                 .orElseThrow(() -> new RuntimeException("Leave request not found with id: " + requestId));
 
@@ -486,7 +498,11 @@ public class LeaveService {
             }
             request.setApprovedBy(null);
         } else {
-            // Strictly forbid self-approvals under any circumstances
+            // Strictly forbid deactivated/terminated actor profiles and self-approvals
+            if (!isEmployeeActiveProfile(actor)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Terminated or inactive accounts cannot approve or update leave requests.");
+            }
             if (actor.getId().equals(targetEmployee.getId())) {
                 throw new org.springframework.security.access.AccessDeniedException("Cannot approve or reject your own leave request.");
             }
@@ -512,6 +528,7 @@ public class LeaveService {
                 request.setStatus("CANCELLED");
                 request.setRejectionReason("Cancellation approved by manager: " + (rejectionReason != null ? rejectionReason : ""));
                 LeaveRequest saved = leaveRequestRepository.save(request);
+                leavePolicyEngine.handleStatusChange(saved, previousStatus, "CANCELLED");
                 eventPublisher.publishEvent(new LeaveWithdrawnEvent(
                         saved.getEmployeeId(), saved.getStartDate(), saved.getEndDate(), saved.getLeaveType()));
                 try {
@@ -534,7 +551,23 @@ public class LeaveService {
                 // Manager denied cancellation: leave remains approved, skip re-deducting balance
                 request.setStatus("APPROVED");
                 request.setRejectionReason("Cancellation rejected by manager: " + (rejectionReason != null ? rejectionReason : ""));
-                return leaveRequestRepository.save(request);
+                LeaveRequest saved = leaveRequestRepository.save(request);
+                try {
+                    if (targetEmployee != null && targetEmployee.getEmail() != null) {
+                        emailOutboxService.sendLeaveDecisionNotification(
+                                targetEmployee.getEmail(),
+                                targetEmployee.getName(),
+                                saved.getLeaveType(),
+                                saved.getStartDate().toString(),
+                                saved.getEndDate().toString(),
+                                "CANCELLATION_REJECTED",
+                                rejectionReason
+                        );
+                    }
+                } catch (Exception ex) {
+                    log.warn("[Leave Decision] Failed to enqueue cancellation rejection email: {}", ex.getMessage());
+                }
+                return saved;
             }
         }
 
@@ -923,45 +956,35 @@ public class LeaveService {
             throw new IllegalStateException("Leave request is already " + status);
         }
 
-        if ("APPROVED".equals(status)) {
-            boolean isSelfEmployee = actorId != null && actorId.equals(request.getEmployeeId());
-            if (isSelfEmployee) {
-                throw new IllegalStateException("Approved leaves cannot be withdrawn by employees. Please contact your manager or HR.");
+        if (actorId != null) {
+            Employee actor = employeeRepository.findById(actorId)
+                    .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException(
+                            "Actor profile not found or has been removed: " + actorId));
+            if (!isEmployeeActiveProfile(actor)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Terminated or inactive accounts cannot withdraw leave requests.");
             }
-
-            String type = request.getLeaveType() != null ? request.getLeaveType().toUpperCase() : "";
-            boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased()) || type.contains("SHORT") || type.contains("EARLY") || type.contains("LATE");
-
-            if (!isTimeBased) {
-                int year = request.getStartDate().getYear();
-                double daysToCredit = request.getTotalDays() != null ? request.getTotalDays() : 0.0;
-
-                var specialQuotaOpt = employeeLeaveQuotaRepository.findByEmployeeIdAndYearAndLeaveTypeForUpdate(request.getEmployeeId(), year, type);
-                if (specialQuotaOpt.isPresent()) {
-                    EmployeeLeaveQuota quota = specialQuotaOpt.get();
-                    quota.setUsed(Math.max(0, quota.getUsed() - daysToCredit));
-                    employeeLeaveQuotaRepository.save(quota);
-                } else {
-                    LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(request.getEmployeeId(), year)
-                            .orElseThrow(() -> new RuntimeException("Leave balance not found for employee: " + request.getEmployeeId()));
-
-                    String normType = type.replaceAll("_LEAVE$", "");
-                    switch (normType) {
-                        case "SICK" -> balance.setSickLeaveUsed(Math.max(0, balance.getSickLeaveUsed() - daysToCredit));
-                        case "EARNED" -> refundEarnedLeaveWithPriority(balance, daysToCredit);
-                        case "WORK_FROM_HOME", "WFH" -> balance.setWorkFromHomeUsed(Math.max(0, balance.getWorkFromHomeUsed() - daysToCredit));
-                        case "UNPAID" -> log.info("Unpaid leave withdrawn — no balance change for employeeId={}", request.getEmployeeId());
-                        case "RESTRICTED_HOLIDAY", "RESTRICTED" -> balance.setRestrictedHolidayUsed(Math.max(0, balance.getRestrictedHolidayUsed() - daysToCredit));
-                        default -> balance.setCasualLeaveUsed(Math.max(0, balance.getCasualLeaveUsed() - daysToCredit));
-                    }
-                    leaveBalanceRepository.save(balance);
-                }
-                log.info("Balance credited back: {} days of {} for employeeId={}", daysToCredit, type, request.getEmployeeId());
+            boolean isSelfEmployee = actorId.equals(request.getEmployeeId());
+            Employee targetEmployee = employeeRepository.findById(request.getEmployeeId()).orElse(null);
+            boolean isManagerOrAdmin = hasGlobalLeaveApprovalPrivilege(actor)
+                    || (targetEmployee != null && isManagerActive(targetEmployee.getManager())
+                            && actorId.equals(targetEmployee.getManager().getId()));
+            if (!isSelfEmployee && !isManagerOrAdmin) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "You are not authorized to withdraw this leave request.");
+            }
+            if (isSelfEmployee && !isManagerOrAdmin && ("APPROVED".equals(status) || "CANCEL_REQUESTED".equals(status))) {
+                throw new IllegalStateException(
+                        "Approved or cancellation-pending leaves cannot be withdrawn by employees. Please contact your manager or HR.");
             }
         }
 
+        if ("APPROVED".equals(status) || "CANCEL_REQUESTED".equals(status)) {
+            refundApprovedLeaveDays(request);
+        }
+
         request.setStatus("WITHDRAWN");
-        request.setRejectionReason("APPROVED".equals(status)
+        request.setRejectionReason(("APPROVED".equals(status) || "CANCEL_REQUESTED".equals(status))
                 ? "Withdrawn administratively (actorId=" + actorId + ")"
                 : "Withdrawn by employee (actorId=" + actorId + ")");
         LeaveRequest saved = leaveRequestRepository.save(request);
@@ -1025,8 +1048,8 @@ public class LeaveService {
      * to view the given employee's confidential leave requests and balance.
      */
     public void validateOwnershipOrPrivilege(Long targetEmployeeId, String callerEmail) {
-        if (callerEmail == null || "admin@company.com".equalsIgnoreCase(callerEmail)) {
-            return; // System Super Admin / test fallback
+        if (callerEmail == null || callerEmail.isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication required");
         }
 
         Employee caller = employeeRepository.findByEmail(callerEmail).orElse(null);
@@ -1071,8 +1094,8 @@ public class LeaveService {
      * Validates that the caller is authorized to view the pending queue for the specified manager.
      */
     public void validateManagerAccess(Long targetManagerId, String callerEmail) {
-        if (callerEmail == null || "admin@company.com".equalsIgnoreCase(callerEmail)) {
-            return; // System Super Admin / test fallback
+        if (callerEmail == null || callerEmail.isBlank()) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication required");
         }
 
         Employee caller = employeeRepository.findByEmail(callerEmail).orElse(null);
@@ -1395,6 +1418,10 @@ public class LeaveService {
         }
 
         Employee actor = (actorEmail != null) ? employeeRepository.findByEmail(actorEmail).orElse(null) : null;
+        if (actor != null && !isEmployeeActiveProfile(actor)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Terminated or inactive accounts cannot cancel leave requests.");
+        }
         boolean isSysAdmin = false;
         if (actor == null && actorEmail != null) {
             isSysAdmin = "admin@company.com".equalsIgnoreCase(actorEmail)
@@ -1432,9 +1459,9 @@ public class LeaveService {
                 LeaveRequest saved = leaveRequestRepository.save(request);
                 log.info("Employee ID={} submitted cancellation request for approved leave ID={}", request.getEmployeeId(), requestId);
 
-                // Notify manager of cancellation request
+                // Notify active manager of cancellation request
                 try {
-                    if (targetEmployee != null && targetEmployee.getManager() != null) {
+                    if (targetEmployee != null && isManagerActive(targetEmployee.getManager())) {
                         Employee mgr = targetEmployee.getManager();
                         emailOutboxService.sendLeaveDecisionNotification(
                                 mgr.getEmail(), mgr.getName(), request.getLeaveType(),
@@ -1469,11 +1496,23 @@ public class LeaveService {
         return saved;
     }
 
+    private boolean isEmployeeActiveProfile(Employee employee) {
+        return employee != null
+                && !"TERMINATED".equalsIgnoreCase(employee.getStatus())
+                && !"INACTIVE".equalsIgnoreCase(employee.getStatus());
+    }
+
+    private boolean isManagerActive(Employee manager) {
+        return isEmployeeActiveProfile(manager);
+    }
+
     private void refundApprovedLeaveDays(LeaveRequest request) {
         int year = request.getStartDate().getYear();
         double requestedDays = request.getTotalDays() != null ? request.getTotalDays() : 0.0;
         String reqType = request.getLeaveType() != null ? request.getLeaveType().toUpperCase() : "CASUAL";
-        boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased());
+        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
+                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
+        boolean isTimeBased = Boolean.TRUE.equals(request.getIsTimeBased()) || canonical.isTimeBased();
 
         if (!isTimeBased && requestedDays > 0) {
             var specialQuotaOpt = employeeLeaveQuotaRepository.findByEmployeeIdAndYearAndLeaveTypeForUpdate(request.getEmployeeId(), year, reqType);
@@ -1484,8 +1523,6 @@ public class LeaveService {
             } else {
                 LeaveBalance balance = leaveBalanceRepository.findByEmployeeIdAndYearForUpdate(request.getEmployeeId(), year)
                         .orElseGet(() -> getOrCreateLeaveBalance(request.getEmployeeId(), year));
-                com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical canonical =
-                        com.example.hr_management_backend.features.leaves.model.LeaveTypeCanonical.from(reqType);
                 switch (canonical) {
                     case SICK -> balance.setSickLeaveUsed(Math.max(0.0, balance.getSickLeaveUsed() - requestedDays));
                     case EARNED -> refundEarnedLeaveWithPriority(balance, requestedDays);

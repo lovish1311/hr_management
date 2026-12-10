@@ -25,6 +25,7 @@ public class AttendanceController {
 
     private final AttendanceService attendanceService;
     private final AttendanceSecurity attendanceSecurity;
+    private final org.springframework.core.env.Environment environment;
 
     @PostMapping("/check-in")
     @PreAuthorize("isAuthenticated()")
@@ -78,6 +79,9 @@ public class AttendanceController {
     @DeleteMapping("/clear-all")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<Void> clearAllAttendance() {
+        if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))) {
+            throw new AccessDeniedException("Clear-all attendance endpoint is only available in debug/non-production mode.");
+        }
         attendanceService.clearAllAttendance();
         return ResponseEntity.ok().build();
     }

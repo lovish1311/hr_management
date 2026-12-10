@@ -21,7 +21,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping({"/api/v1/holidays", "/api/holidays"})
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 @Slf4j
 public class HolidayController {

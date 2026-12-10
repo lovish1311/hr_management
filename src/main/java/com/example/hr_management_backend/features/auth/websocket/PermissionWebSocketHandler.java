@@ -20,6 +20,7 @@ public class PermissionWebSocketHandler extends TextWebSocketHandler {
     private final PermissionWebSocketSessionManager sessionManager;
     private final ObjectMapper objectMapper;
     private final com.example.hr_management_backend.core.security.JwtUtils jwtUtils;
+    private final com.example.hr_management_backend.core.security.CustomUserDetailsService userDetailsService;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
@@ -44,8 +45,9 @@ public class PermissionWebSocketHandler extends TextWebSocketHandler {
         Long authenticatedEmpId = null;
         try {
             io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(token);
-            if (jwtUtils.isTokenRevoked(claims.getSubject(), claims.getIssuedAt())) {
-                log.warn("Rejected Permission WebSocket connection: JWT token has been revoked");
+            if (jwtUtils.isTokenRevoked(claims.getSubject(), claims.getIssuedAt(), claims.getId())
+                    || !userDetailsService.isAccountActive(claims.getSubject())) {
+                log.warn("Rejected Permission WebSocket connection: token revoked or account inactive for {}", claims.getSubject());
                 session.close(CloseStatus.POLICY_VIOLATION);
                 return;
             }

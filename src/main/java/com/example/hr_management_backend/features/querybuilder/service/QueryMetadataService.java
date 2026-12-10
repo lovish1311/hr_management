@@ -83,7 +83,7 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "CONTAINS", "IN"), null, employeeFields);
         registerField("employee.status", "Employment Status", "ENUM", "e.status", "e",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("ACTIVE", "PROBATION", "NOTICE_PERIOD", "ON_LEAVE", "TERMINATED"), employeeFields);
+                List.of("ACTIVE", "PROBATION", "NOTICE_PERIOD", "ON_LEAVE", "INACTIVE", "TERMINATED"), employeeFields);
         registerField("employee.employmentType", "Employment Type", "ENUM", "e.employment_type", "e",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
                 List.of("FULL_TIME", "PART_TIME", "CONTRACT", "INTERN"), employeeFields);
@@ -103,7 +103,11 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "BEFORE", "AFTER", "BETWEEN"), null, attendanceFields);
         registerField("attendance.status", "Daily Status", "ENUM", "a.status", "a",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("PRESENT", "ABSENT", "LATE", "HALF_DAY", "ON_LEAVE", "HALF_DAY_LEAVE", "HOLIDAY", "WEEKEND"), attendanceFields);
+                List.of("PRESENT", "PRESENT (WFH)", "ABSENT", "UNEXCUSED_ABSENT", "LATE", "HALF_DAY", "ON_LEAVE", "HALF_DAY_LEAVE", "PAID_LEAVE", "LOP_LEAVE", "EXEMPT", "HOLIDAY", "WEEKEND"), attendanceFields);
+        registerField("attendance.checkInTime", "Check-In Time", "STRING", "a.check_in_time", "a",
+                false, true, List.of("IS_NULL", "IS_NOT_NULL"), null, attendanceFields);
+        registerField("attendance.checkOutTime", "Check-Out Time", "STRING", "a.check_out_time", "a",
+                false, true, List.of("IS_NULL", "IS_NOT_NULL"), null, attendanceFields);
         registerField("attendance.totalWorkingMinutes", "Working Minutes", "NUMBER", "a.total_working_minutes", "a",
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, attendanceFields);
 
@@ -118,7 +122,7 @@ public class QueryMetadataService {
         List<FieldMetadataDto> leaveFields = new ArrayList<>();
         registerField("leave.leaveType", "Leave Type", "ENUM", "l.leave_type", "l",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("CASUAL", "SICK", "EARNED", "UNPAID", "RESTRICTED_HOLIDAY"), leaveFields);
+                List.of("CASUAL", "SICK", "EARNED", "UNPAID", "LOP", "WORK_FROM_HOME", "RESTRICTED_HOLIDAY", "SHORT_BREAK", "EARLY_OUT", "LATE_ARRIVAL"), leaveFields);
         registerField("leave.startDate", "Start Date", "DATE", "l.start_date", "l",
                 true, true, List.of("EQUALS", "BEFORE", "AFTER", "BETWEEN"), null, leaveFields);
         registerField("leave.endDate", "End Date", "DATE", "l.end_date", "l",
@@ -127,7 +131,7 @@ public class QueryMetadataService {
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, leaveFields);
         registerField("leave.status", "Approval Status", "ENUM", "l.status", "l",
                 true, true, List.of("EQUALS", "NOT_EQUALS", "IN"),
-                List.of("PENDING", "APPROVED", "REJECTED", "CANCELLED"), leaveFields);
+                List.of("PENDING", "APPROVED", "REJECTED", "CANCEL_REQUESTED", "CANCELLED", "WITHDRAWN"), leaveFields);
 
         entities.add(EntityMetadataDto.builder()
                 .entityId("LEAVES")
@@ -143,6 +147,12 @@ public class QueryMetadataService {
                 List.of("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"), payrollFields);
         registerField("payroll.payrollYear", "Payroll Year", "NUMBER", "p.payroll_year", "p",
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "IN"), null, payrollFields);
+        registerField("payroll.paidDays", "Paid Days", "NUMBER", "p.paid_days", "p",
+                true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, payrollFields);
+        registerField("payroll.lopDays", "LOP Days", "NUMBER", "p.lop_days", "p",
+                true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, payrollFields);
+        registerField("payroll.overtimeHours", "Overtime Hours", "NUMBER", "p.overtime_hours", "p",
+                true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, payrollFields);
         registerField("payroll.totalGrossEarnings", "Gross Earnings (₹)", "NUMBER", "p.total_gross_pay", "p",
                 true, true, List.of("EQUALS", "GREATER_THAN", "LESS_THAN", "BETWEEN"), null, payrollFields);
         registerField("payroll.deductionEpf", "EPF Deduction (₹)", "NUMBER", "p.calculated_pf", "p",
@@ -174,7 +184,17 @@ public class QueryMetadataService {
     }
 
     public MetadataCatalogDto getMetadataCatalog() {
-        return MetadataCatalogDto.builder().entities(entities).build();
+        return getMetadataCatalog(true);
+    }
+
+    public MetadataCatalogDto getMetadataCatalog(boolean includePayroll) {
+        if (includePayroll) {
+            return MetadataCatalogDto.builder().entities(entities).build();
+        }
+        List<EntityMetadataDto> filtered = entities.stream()
+                .filter(e -> !"PAYROLL".equalsIgnoreCase(e.getEntityId()))
+                .toList();
+        return MetadataCatalogDto.builder().entities(filtered).build();
     }
 
     public FieldDefinition getField(String fieldId) {

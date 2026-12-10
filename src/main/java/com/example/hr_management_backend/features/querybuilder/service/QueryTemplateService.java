@@ -23,8 +23,15 @@ public class QueryTemplateService {
 
     @Transactional(readOnly = true)
     public List<QueryTemplateDto> getAccessibleTemplates(Long employeeId) {
-        return templateRepository.findAccessibleTemplates(employeeId != null ? employeeId : -1L)
-                .stream()
+        return getAccessibleTemplates(employeeId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<QueryTemplateDto> getAccessibleTemplates(Long employeeId, boolean isAdminOrHr) {
+        List<QueryTemplate> list = isAdminOrHr
+                ? templateRepository.findAllByOrderByCreatedAtDesc()
+                : templateRepository.findAccessibleTemplates(employeeId != null ? employeeId : -1L);
+        return list.stream()
                 .map(this::mapToDto)
                 .collect(Collectors.toList());
     }
@@ -42,7 +49,13 @@ public class QueryTemplateService {
 
     @Transactional
     public QueryTemplateDto createTemplate(QueryTemplateDto dto, Long employeeId) {
-        String jsonConfig = "";
+        if (dto == null || dto.getName() == null || dto.getName().isBlank()) {
+            throw new IllegalArgumentException("Template name is required");
+        }
+        if (dto.getQueryConfig() == null) {
+            throw new IllegalArgumentException("Template queryConfig is required");
+        }
+        String jsonConfig;
         try {
             jsonConfig = objectMapper.writeValueAsString(dto.getQueryConfig());
         } catch (Exception e) {

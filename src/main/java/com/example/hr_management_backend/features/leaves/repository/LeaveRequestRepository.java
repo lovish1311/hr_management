@@ -122,6 +122,14 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
      * Sum total days of all PENDING leave requests for a given employee, type, and year.
      * Used for "Deduct on Submit" validation.
      */
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status IN ('PENDING', 'CANCEL_REQUESTED') " +
+           "AND (lr.approvedBy = :managerId OR lr.employeeId IN :employeeIds)")
+    List<LeaveRequest> findOpenRequestsForManagerOrEmployees(@Param("managerId") Long managerId,
+                                                             @Param("employeeIds") List<Long> employeeIds);
+
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status IN ('PENDING', 'CANCEL_REQUESTED') AND lr.approvedBy = :managerId")
+    List<LeaveRequest> findOpenRequestsByApprovedBy(@Param("managerId") Long managerId);
+
     @Query("SELECT COALESCE(SUM(lr.totalDays), 0.0) FROM LeaveRequest lr WHERE lr.employeeId = :employeeId " +
            "AND lr.status = 'PENDING' AND (UPPER(lr.leaveType) = UPPER(:leaveType) OR UPPER(lr.leaveType) = UPPER(CONCAT(:leaveType, '_LEAVE')) OR UPPER(lr.leaveType) = UPPER(REPLACE(:leaveType, '_LEAVE', ''))) AND EXTRACT(YEAR FROM lr.startDate) = :year")
     Double sumPendingLeaves(@Param("employeeId") Long employeeId,

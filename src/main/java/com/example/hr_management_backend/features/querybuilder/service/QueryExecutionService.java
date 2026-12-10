@@ -68,10 +68,13 @@ public class QueryExecutionService {
 
     public QueryCountResponseDto countQuery(QueryRequestDto request) {
         long startTime = System.currentTimeMillis();
-        // Zero-projection compile just for count
+        // Preserve selectedFields so row grain / joins match previewQuery, scoped to pageSize 1
+        List<String> fields = (request.getSelectedFields() != null && !request.getSelectedFields().isEmpty())
+                ? request.getSelectedFields()
+                : List.of("employee.id");
         QueryRequestDto countReq = QueryRequestDto.builder()
                 .rootEntity(request.getRootEntity())
-                .selectedFields(List.of("employee.id"))
+                .selectedFields(fields)
                 .filterGroup(request.getFilterGroup())
                 .page(0)
                 .pageSize(1)
@@ -88,8 +91,11 @@ public class QueryExecutionService {
                 .build();
     }
 
-    public void streamExport(QueryRequestDto request, String format, OutputStream os) throws Exception {
-        // Prepare request for full export (limit 50,000 safety bound)
+    /**
+     * Compiles export query synchronously on the request thread so security authorization
+     * and manager row-level scoping run before async streaming headers are flushed.
+     */
+    public QueryCompiler.CompiledQuery compileExportQuery(QueryRequestDto request) {
         QueryRequestDto exportReq = QueryRequestDto.builder()
                 .rootEntity(request.getRootEntity())
                 .selectedFields(request.getSelectedFields())
@@ -100,13 +106,22 @@ public class QueryExecutionService {
                 .page(0)
                 .pageSize(50000)
                 .build();
+        return queryCompiler.compile(exportReq, 50_000);
+    }
 
-        QueryCompiler.CompiledQuery compiled = queryCompiler.compile(exportReq, 50_000);
+    public void streamExport(QueryRequestDto request, String format, OutputStream os) throws Exception {
+        QueryCompiler.CompiledQuery compiled = compileExportQuery(request);
+        writeExport(compiled, format, os);
+    }
 
-        if ("CSV".equalsIgnoreCase(format)) {
+    public void writeExport(QueryCompiler.CompiledQuery compiled, String format, OutputStream os) throws Exception {
+        String normalizedFormat = format != null ? format.trim().toUpperCase() : "XLSX";
+        if ("CSV".equals(normalizedFormat)) {
             streamCsv(compiled, os);
-        } else {
+        } else if ("XLSX".equals(normalizedFormat)) {
             streamXlsx(compiled, os);
+        } else {
+            throw new IllegalArgumentException("Unsupported export format: " + format + ". Allowed formats: XLSX, CSV");
         }
     }
 
@@ -179,8 +194,8 @@ public class QueryExecutionService {
                         if (val == null) {
                             cell.setCellValue("");
                             cell.setCellStyle(textStyle);
-                        } else if ("NUMBER".equals(colMeta.getDataType())) {
-                            double numVal = ((Number) val).doubleValue();
+                        } else if ("NUMBER".equals(colMeta.getDataType()) && val instanceof Number numValObj) {
+                            double numVal = numValObj.doubleValue();
                             cell.setCellValue(numVal);
                             if (colMeta.getFieldId().contains("Earnings") || colMeta.getFieldId().contains("netTakeHome")
                                     || colMeta.getFieldId().contains("Deduction") || colMeta.getFieldId().contains("totalDeductions")) {
@@ -262,9 +277,10 @@ public class QueryExecutionService {
     private String escapeCsv(String value) {
         if (value == null) return "\"\"";
         String safe = value;
-        if (!safe.isEmpty()) {
-            char first = safe.charAt(0);
-            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+        String trimmed = safe.stripLeading();
+        if (!trimmed.isEmpty()) {
+            char first = trimmed.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@' || safe.charAt(0) == '\t' || safe.charAt(0) == '\r') {
                 safe = "'" + safe;
             }
         }

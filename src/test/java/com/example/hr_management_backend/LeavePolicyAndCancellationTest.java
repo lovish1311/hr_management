@@ -1,7 +1,17 @@
 package com.example.hr_management_backend;
 
+import com.example.hr_management_backend.core.security.CustomUserDetailsService;
+import com.example.hr_management_backend.features.attendance.model.Attendance;
+import com.example.hr_management_backend.features.attendance.repository.AttendanceRepository;
+import com.example.hr_management_backend.features.attendance.service.AttendanceService;
+import com.example.hr_management_backend.features.auth.model.User;
+import com.example.hr_management_backend.features.auth.repository.UserRepository;
+import com.example.hr_management_backend.features.employees.dto.lifecycle.RelieveEmployeeRequest;
 import com.example.hr_management_backend.features.employees.model.Employee;
 import com.example.hr_management_backend.features.employees.repository.EmployeeRepository;
+import com.example.hr_management_backend.features.employees.service.EmployeeLifecycleService;
+import com.example.hr_management_backend.features.employees.service.EmployeeService;
+import com.example.hr_management_backend.features.leaves.dto.LeaveRequestDto;
 import com.example.hr_management_backend.features.leaves.model.LeaveBalance;
 import com.example.hr_management_backend.features.leaves.model.LeaveRequest;
 import com.example.hr_management_backend.features.leaves.model.EmployeeLeaveQuota;
@@ -18,9 +28,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,6 +61,24 @@ public class LeavePolicyAndCancellationTest {
 
     @Autowired
     private HolidayListRepository holidayListRepository;
+
+    @Autowired
+    private AttendanceService attendanceService;
+
+    @Autowired
+    private AttendanceRepository attendanceRepository;
+
+    @Autowired
+    private EmployeeService employeeService;
+
+    @Autowired
+    private EmployeeLifecycleService employeeLifecycleService;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private CustomUserDetailsService customUserDetailsService;
 
     private Employee testEmployee;
     private Employee hrManager;
@@ -427,5 +459,357 @@ public class LeavePolicyAndCancellationTest {
         assertEquals("CANCEL_REQUESTED", cancelReq.getStatus());
         assertTrue(leaveRequestRepository.isEmployeeOnApprovedLeave(testEmployee.getId(), nextMon));
         assertFalse(leaveRequestRepository.findApprovedLeavesForEmployeeInRange(testEmployee.getId(), nextMon, nextMon).isEmpty());
+    }
+
+    private LocalDate nextWeekday(int minDaysAhead) {
+        LocalDate d = LocalDate.now().plusDays(minDaysAhead);
+        while (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            d = d.plusDays(1);
+        }
+        return d;
+    }
+
+    @Test
+    @DisplayName("Case 37: End-to-End Cancellation Rejection vs Approval updates Attendance via LeaveEventListener")
+    void testCancellationRejectionVsApprovalEndToEndAttendanceSync() {
+        Employee emp = employeeRepository.save(Employee.builder()
+                .firstName("CancelSync")
+                .lastName("Emp")
+                .email("cancelsync." + UUID.randomUUID() + "@company.com")
+                .employeeCode("EMP-37-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .isAttendanceTracked(true)
+                .build());
+        attendanceRepository.findByEmployeeIdAndDate(emp.getId(), LocalDate.now()).ifPresent(attendanceRepository::delete);
+
+        LocalDate today = LocalDate.now();
+        LeaveRequest sb = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(emp.getId())
+                .leaveType("SHORT_BREAK")
+                .startDate(today)
+                .endDate(today)
+                .startTime(LocalTime.of(10, 0))
+                .endTime(LocalTime.of(12, 0))
+                .reason("Dentist")
+                .build());
+        leaveService.updateStatus(sb.getId(), "APPROVED", null, hrManager.getId());
+
+        attendanceService.checkIn(emp.getId(), LocalTime.of(11, 30));
+        Attendance out = attendanceService.checkOut(emp.getId(), LocalTime.of(19, 0));
+        assertEquals("PRESENT", out.getStatus());
+
+        // Self-cancel -> CANCEL_REQUESTED -> Manager rejects cancellation -> stays APPROVED & PRESENT
+        LeaveRequest reqCancel = leaveService.cancelLeaveRequest(sb.getId(), emp.getId());
+        assertEquals("CANCEL_REQUESTED", reqCancel.getStatus());
+        LeaveRequest deniedCancel = leaveService.updateStatus(sb.getId(), "APPROVED", "Need audit trail", hrManager.getId());
+        assertEquals("APPROVED", deniedCancel.getStatus());
+        assertEquals("PRESENT", attendanceRepository.findByEmployeeIdAndDate(emp.getId(), today).orElseThrow().getStatus());
+
+        // Self-cancel again -> Manager approves cancellation -> LeaveWithdrawnEvent flips attendance to LATE
+        leaveService.cancelLeaveRequest(sb.getId(), emp.getId());
+        LeaveRequest approvedCancel = leaveService.updateStatus(sb.getId(), "CANCELLED", "Approved", hrManager.getId());
+        assertEquals("CANCELLED", approvedCancel.getStatus());
+        assertEquals("LATE", attendanceRepository.findByEmployeeIdAndDate(emp.getId(), today).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("Case 38: withdrawApprovedLeave blocks self CANCEL_REQUESTED, blocks peer withdrawal, and preserves Casual on LOP")
+    void testWithdrawSecurityAndLopBalanceIntegrity() {
+        LocalDate futureDay = nextWeekday(10);
+        LocalDate lopDay = nextWeekday(14);
+        int year = futureDay.getYear();
+
+        LeaveBalance init = leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year);
+        init.setCasualLeaveQuota(10.0);
+        init.setCasualLeaveUsed(2.0);
+        leaveBalanceRepository.save(init);
+
+        Employee randomPeer = employeeRepository.save(Employee.builder()
+                .firstName("Peer")
+                .lastName("Actor")
+                .email("peer." + UUID.randomUUID() + "@company.com")
+                .employeeCode("EMP-38-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .build());
+
+        LeaveRequest casualPending = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("CASUAL")
+                .startDate(futureDay)
+                .endDate(futureDay)
+                .reason("Personal")
+                .build());
+
+        assertThrows(AccessDeniedException.class,
+                () -> leaveService.withdrawApprovedLeave(casualPending.getId(), randomPeer.getId()),
+                "Unrelated peer cannot withdraw another employee's leave");
+
+        leaveService.updateStatus(casualPending.getId(), "APPROVED", null, hrManager.getId());
+        leaveService.cancelLeaveRequest(casualPending.getId(), testEmployee.getId()); // CANCEL_REQUESTED
+
+        assertThrows(IllegalStateException.class,
+                () -> leaveService.withdrawApprovedLeave(casualPending.getId(), testEmployee.getId()),
+                "Employee cannot self-withdraw a CANCEL_REQUESTED leave to bypass manager review");
+
+        // HR withdraws CANCEL_REQUESTED -> refunds the 1.0 casual day cleanly back to 2.0
+        LeaveRequest hrWithdrawn = leaveService.withdrawApprovedLeave(casualPending.getId(), hrManager.getId());
+        assertEquals("WITHDRAWN", hrWithdrawn.getStatus());
+        assertEquals(2.0, leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year).getCasualLeaveUsed());
+
+        // Approved LOP leave withdrawn by HR must NOT decrement casualLeaveUsed (2.0 must stay 2.0)
+        LeaveRequest lopReq = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(testEmployee.getId())
+                .leaveType("LOP")
+                .startDate(lopDay)
+                .endDate(lopDay)
+                .reason("Unpaid day")
+                .build());
+        leaveService.updateStatus(lopReq.getId(), "APPROVED", null, hrManager.getId());
+        leaveService.withdrawApprovedLeave(lopReq.getId(), hrManager.getId());
+        assertEquals(2.0, leaveService.getOrCreateLeaveBalance(testEmployee.getId(), year).getCasualLeaveUsed(),
+                "Withdrawing LOP leave must never corrupt Casual leave balance");
+    }
+
+    @Test
+    @DisplayName("Case 39: Deleted Manager profile detaches subordinates safely, blocks ghost approval, and falls back to HR/Admin")
+    void testDeletedManagerDetachesReporteesAndBlocksGhostApprover() {
+        String mgrEmail = "deleted.mgr." + UUID.randomUUID() + "@company.com";
+        Employee mgr = employeeRepository.save(Employee.builder()
+                .firstName("Ghost")
+                .lastName("Manager")
+                .email(mgrEmail)
+                .employeeCode("MGR-39-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("MANAGER")
+                .status("ACTIVE")
+                .build());
+        userRepository.save(User.builder()
+                .email(mgrEmail)
+                .password("encoded")
+                .role("ROLE_MANAGER")
+                .employeeId(mgr.getId())
+                .isActivated(true)
+                .accountStatus("ACTIVE")
+                .build());
+        Employee sub = employeeRepository.save(Employee.builder()
+                .firstName("Sub")
+                .lastName("Reportee")
+                .email("sub.39." + UUID.randomUUID() + "@company.com")
+                .employeeCode("SUB-39-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .manager(mgr)
+                .build());
+
+        LocalDate d1 = nextWeekday(18);
+        LeaveRequest pending = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(sub.getId())
+                .leaveType("CASUAL")
+                .startDate(d1)
+                .endDate(d1)
+                .reason("Before manager deletion")
+                .build());
+        assertEquals(mgr.getId(), pending.getApprovedBy());
+
+        // Delete manager who has active subordinate & pending approval -> must succeed without FK exception!
+        Long deletedMgrId = mgr.getId();
+        employeeService.deleteEmployee(deletedMgrId);
+
+        assertFalse(customUserDetailsService.isAccountActive(mgrEmail));
+        Employee reloadedSub = employeeRepository.findById(sub.getId()).orElseThrow();
+        assertNull(reloadedSub.getManager(), "Subordinate manager must be detached upon manager deletion");
+        LeaveRequest reloadedPending = leaveRequestRepository.findById(pending.getId()).orElseThrow();
+        assertNull(reloadedPending.getApprovedBy(), "Open request approvedBy must fall back to HR/Admin pool (null)");
+
+        assertThrows(AccessDeniedException.class,
+                () -> leaveService.updateStatus(pending.getId(), "APPROVED", null, deletedMgrId),
+                "Deleted manager ID must never silently escalate to admin fallback");
+
+        // HR/Admin still successfully approves the orphaned request
+        LeaveRequest hrApproved = leaveService.updateStatus(pending.getId(), "APPROVED", "HR took over", hrManager.getId());
+        assertEquals("APPROVED", hrApproved.getStatus());
+
+        // Subordinate applying after manager removal routes cleanly without error (approvedBy = null)
+        LocalDate d2 = nextWeekday(22);
+        LeaveRequest afterDeleteReq = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(sub.getId())
+                .leaveType("SICK")
+                .startDate(d2)
+                .endDate(d2)
+                .reason("Post manager deletion")
+                .build());
+        assertNull(afterDeleteReq.getApprovedBy());
+    }
+
+    @Test
+    @DisplayName("Case 40: Terminated Manager via updateEmployee detaches subordinates and blocks terminated actor approval")
+    void testTerminatedManagerViaUpdateEmployeeCannotApproveOrReceiveRouting() {
+        String mgrEmail = "term.mgr." + UUID.randomUUID() + "@company.com";
+        Employee mgr = employeeRepository.save(Employee.builder()
+                .firstName("Term")
+                .lastName("Manager")
+                .email(mgrEmail)
+                .employeeCode("MGR-40-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("MANAGER")
+                .status("ACTIVE")
+                .build());
+        Employee sub = employeeRepository.save(Employee.builder()
+                .firstName("Sub40")
+                .lastName("Emp")
+                .email("sub.40." + UUID.randomUUID() + "@company.com")
+                .employeeCode("SUB-40-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .manager(mgr)
+                .build());
+
+        Employee terminationPatch = Employee.builder().status("TERMINATED").build();
+        employeeService.updateEmployee(mgr.getId(), terminationPatch);
+
+        assertFalse(customUserDetailsService.isAccountActive(mgrEmail));
+        assertNull(employeeRepository.findById(sub.getId()).orElseThrow().getManager());
+
+        LocalDate d = nextWeekday(26);
+        LeaveRequest req = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(sub.getId())
+                .leaveType("CASUAL")
+                .startDate(d)
+                .endDate(d)
+                .reason("After termination")
+                .build());
+        assertNull(req.getApprovedBy(), "Must not route to terminated manager");
+
+        assertThrows(AccessDeniedException.class,
+                () -> leaveService.updateStatus(req.getId(), "APPROVED", null, mgr.getId()),
+                "Terminated manager cannot approve leaves");
+    }
+
+    @Test
+    @DisplayName("Case 41: Relieving Manager hands over subordinate AND open PENDING/CANCEL_REQUESTED leaves to New Manager")
+    void testRelieveManagerHandsOverPendingLeaveQueueToNewManager() {
+        Employee oldMgr = employeeRepository.save(Employee.builder()
+                .firstName("Old")
+                .lastName("Mgr")
+                .email("old.mgr." + UUID.randomUUID() + "@company.com")
+                .employeeCode("MGR-41A-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("MANAGER")
+                .status("ACTIVE")
+                .build());
+        Employee newMgr = employeeRepository.save(Employee.builder()
+                .firstName("New")
+                .lastName("Mgr")
+                .email("new.mgr." + UUID.randomUUID() + "@company.com")
+                .employeeCode("MGR-41B-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("MANAGER")
+                .status("ACTIVE")
+                .build());
+        Employee sub = employeeRepository.save(Employee.builder()
+                .firstName("Sub41")
+                .lastName("Emp")
+                .email("sub.41." + UUID.randomUUID() + "@company.com")
+                .employeeCode("SUB-41-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .manager(oldMgr)
+                .build());
+
+        LocalDate d = nextWeekday(30);
+        LeaveRequest pending = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(sub.getId())
+                .leaveType("CASUAL")
+                .startDate(d)
+                .endDate(d)
+                .reason("Handover check")
+                .build());
+        assertEquals(oldMgr.getId(), pending.getApprovedBy());
+
+        // Fails without newManagerIdForReportees
+        assertThrows(IllegalStateException.class, () -> employeeLifecycleService.relieveEmployee(
+                oldMgr.getId(),
+                RelieveEmployeeRequest.builder().relievingDate(LocalDate.now()).reason("Resigned").build(),
+                hrManager.getEmail()));
+
+        // Reassigns reportee & pending leave to newMgr
+        employeeLifecycleService.relieveEmployee(
+                oldMgr.getId(),
+                RelieveEmployeeRequest.builder().relievingDate(LocalDate.now()).newManagerIdForReportees(newMgr.getId()).reason("Resigned").build(),
+                hrManager.getEmail());
+
+        LeaveRequest handedOver = leaveRequestRepository.findById(pending.getId()).orElseThrow();
+        assertEquals(newMgr.getId(), handedOver.getApprovedBy());
+        List<LeaveRequestDto> newMgrQueue = leaveService.getPendingForManager(newMgr.getId());
+        assertTrue(newMgrQueue.stream().anyMatch(dto -> dto.getId().equals(pending.getId())));
+
+        assertThrows(AccessDeniedException.class,
+                () -> leaveService.updateStatus(pending.getId(), "APPROVED", null, oldMgr.getId()));
+        LeaveRequest approvedByNew = leaveService.updateStatus(pending.getId(), "APPROVED", "Approved by new manager", newMgr.getId());
+        assertEquals("APPROVED", approvedByNew.getStatus());
+    }
+
+    @Test
+    @DisplayName("Case 42: Same-day Session 1 + Session 2 Half-Days -> partial cancel refunds only 0.5 and syncs Attendance to HALF_DAY_LEAVE")
+    void testTwoHalfDaysSameDayPartialCancelSyncsBalanceAndAttendance() {
+        Employee emp = employeeRepository.save(Employee.builder()
+                .firstName("HalfCombo")
+                .lastName("User")
+                .email("halfcombo." + UUID.randomUUID() + "@company.com")
+                .employeeCode("EMP-42-" + UUID.randomUUID().toString().substring(0, 6))
+                .department("Engineering")
+                .role("EMPLOYEE")
+                .status("ACTIVE")
+                .isAttendanceTracked(true)
+                .build());
+
+        LocalDate targetDay = nextWeekday(2);
+        int year = targetDay.getYear();
+        LeaveBalance bal = leaveService.getOrCreateLeaveBalance(emp.getId(), year);
+        bal.setCasualLeaveQuota(10.0);
+        bal.setSickLeaveQuota(10.0);
+        leaveBalanceRepository.save(bal);
+
+        LeaveRequest morningSick = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(emp.getId())
+                .leaveType("SICK")
+                .startDate(targetDay)
+                .endDate(targetDay)
+                .startSession("Session 1")
+                .endSession("Session 1")
+                .totalDays(0.5)
+                .reason("Morning doctor")
+                .build());
+        LeaveRequest afternoonCasual = leaveService.applyForLeave(LeaveRequest.builder()
+                .employeeId(emp.getId())
+                .leaveType("CASUAL")
+                .startDate(targetDay)
+                .endDate(targetDay)
+                .startSession("Session 2")
+                .endSession("Session 2")
+                .totalDays(0.5)
+                .reason("Afternoon errand")
+                .build());
+
+        leaveService.updateStatus(morningSick.getId(), "APPROVED", null, hrManager.getId());
+        leaveService.updateStatus(afternoonCasual.getId(), "APPROVED", null, hrManager.getId());
+
+        LeaveBalance bothApproved = leaveService.getOrCreateLeaveBalance(emp.getId(), year);
+        assertEquals(0.5, bothApproved.getSickLeaveUsed());
+        assertEquals(0.5, bothApproved.getCasualLeaveUsed());
+
+        // Manager cancels only Session 2 Casual -> Casual refunded to 0.0, Sick stays 0.5, Attendance stays HALF_DAY_LEAVE
+        leaveService.cancelLeaveRequest(afternoonCasual.getId(), hrManager.getId());
+
+        LeaveBalance afterPartialCancel = leaveService.getOrCreateLeaveBalance(emp.getId(), year);
+        assertEquals(0.5, afterPartialCancel.getSickLeaveUsed(), "Session 1 SICK half-day must stay deducted");
+        assertEquals(0.0, afterPartialCancel.getCasualLeaveUsed(), "Cancelled Session 2 CASUAL half-day must be refunded");
+        Attendance att = attendanceRepository.findByEmployeeIdAndDate(emp.getId(), targetDay).orElseThrow();
+        assertEquals("HALF_DAY_LEAVE", att.getStatus(), "Attendance must transition cleanly from ON_LEAVE to HALF_DAY_LEAVE");
     }
 }

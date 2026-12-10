@@ -44,6 +44,15 @@ class AuthServiceImplTest {
     private PasswordEncoder passwordEncoder;
 
     @Mock
+    private com.example.hr_management_backend.features.auth.repository.PasswordResetTokenRepository passwordResetTokenRepository;
+
+    @Mock
+    private com.example.hr_management_backend.features.auth.repository.UserActivationTokenRepository userActivationTokenRepository;
+
+    @Mock
+    private com.example.hr_management_backend.features.email.service.EmailOutboxService emailOutboxService;
+
+    @Mock
     private JwtUtils jwtUtils;
 
     @InjectMocks
@@ -123,5 +132,72 @@ class AuthServiceImplTest {
 
         assertThrows(RuntimeException.class, () -> authService.register(registerRequest));
         verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void otpRateLimiter_AllowsFiveAndBlocksSixthWithinWindow() {
+        long t0 = 1_000_000L;
+        for (int i = 0; i < AuthServiceImpl.OTP_QUOTA_MAX_REQUESTS; i++) {
+            assertFalse(authService.isOtpRateLimited("quota@example.com", t0 + i * 1_000L),
+                    "Request #" + (i + 1) + " should be allowed");
+        }
+        assertTrue(authService.isOtpRateLimited("quota@example.com", t0 + 10_000L),
+                "6th request within 15-min window must be blocked");
+        // Separate email maintains independent quota
+        assertFalse(authService.isOtpRateLimited("other@example.com", t0 + 10_000L));
+    }
+
+    @Test
+    void otpRateLimiter_ResetsAfterWindowExpiry() {
+        long t0 = 1_000_000L;
+        for (int i = 0; i < AuthServiceImpl.OTP_QUOTA_MAX_REQUESTS; i++) {
+            assertFalse(authService.isOtpRateLimited("expiry@example.com", t0 + i * 1_000L));
+        }
+        assertTrue(authService.isOtpRateLimited("expiry@example.com", t0 + AuthServiceImpl.OTP_QUOTA_WINDOW_MS));
+
+        // 1ms past the 15-min rolling window for the first timestamp -> slot opens
+        long afterExpiry = t0 + AuthServiceImpl.OTP_QUOTA_WINDOW_MS + 1L;
+        assertFalse(authService.isOtpRateLimited("expiry@example.com", afterExpiry));
+    }
+
+    @Test
+    void forgotPassword_CooldownDoesNotConsumeQuota_AndQuotaBlocksAfterFiveDispatches() {
+        User activeUser = User.builder()
+                .id(77L)
+                .email("cooldown@example.com")
+                .isActivated(true)
+                .accountStatus("ACTIVE")
+                .build();
+        when(userRepository.findByEmail("cooldown@example.com")).thenReturn(Optional.of(activeUser));
+        when(employeeRepository.findByEmail("cooldown@example.com")).thenReturn(Optional.empty());
+
+        // 1. Recent token within 60s -> blocked by cooldown BEFORE consuming OTP quota
+        var recentToken = com.example.hr_management_backend.features.auth.model.PasswordResetToken.builder()
+                .email("cooldown@example.com")
+                .createdAt(java.time.LocalDateTime.now().minusSeconds(10))
+                .build();
+        when(passwordResetTokenRepository.findTopByEmailOrderByCreatedAtDesc("cooldown@example.com"))
+                .thenReturn(Optional.of(recentToken));
+
+        authService.forgotPassword("cooldown@example.com");
+        verify(passwordResetTokenRepository, never()).save(any());
+        assertEquals(0L, authService.otpBucketCount(), "Cooldown-throttled request must not consume quota bucket");
+
+        // 2. Cooldown elapsed (>60s) -> 5 dispatches succeed, 6th is blocked by rolling quota
+        var expiredCooldownToken = com.example.hr_management_backend.features.auth.model.PasswordResetToken.builder()
+                .email("cooldown@example.com")
+                .createdAt(java.time.LocalDateTime.now().minusSeconds(65))
+                .build();
+        when(passwordResetTokenRepository.findTopByEmailOrderByCreatedAtDesc("cooldown@example.com"))
+                .thenReturn(Optional.of(expiredCooldownToken));
+
+        for (int i = 0; i < AuthServiceImpl.OTP_QUOTA_MAX_REQUESTS; i++) {
+            authService.forgotPassword("cooldown@example.com");
+        }
+        authService.forgotPassword("cooldown@example.com"); // 6th call
+
+        verify(passwordResetTokenRepository, times(AuthServiceImpl.OTP_QUOTA_MAX_REQUESTS)).save(any());
+        verify(emailOutboxService, times(AuthServiceImpl.OTP_QUOTA_MAX_REQUESTS))
+                .sendPasswordResetOtp(eq("cooldown@example.com"), anyString(), anyString());
     }
 }

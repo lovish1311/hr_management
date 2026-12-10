@@ -44,6 +44,16 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
 
+    static final long OTP_QUOTA_WINDOW_MS = 15 * 60 * 1000L;
+    static final int OTP_QUOTA_MAX_REQUESTS = 5;
+
+    // Rolling 15-minute cap on password-reset OTP generation per email; expires idle buckets automatically
+    private final com.github.benmanes.caffeine.cache.Cache<String, java.util.Deque<Long>> otpRequestBuckets =
+            com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
+                    .expireAfterAccess(15, java.util.concurrent.TimeUnit.MINUTES)
+                    .maximumSize(10_000)
+                    .build();
+
     private String sha256(String input) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -221,13 +231,40 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public void logout(String token) {
         if (token != null && token.startsWith("Bearer ")) {
-            String jwt = token.substring(7);
+            String jwt = token.substring(7).trim();
             try {
-                String username = jwtUtils.getUserNameFromJwtToken(jwt);
-                jwtUtils.revokeUserTokens(username);
+                io.jsonwebtoken.Claims claims = jwtUtils.parseAndValidateClaims(jwt);
+                if (claims.getId() != null && !claims.getId().isBlank()) {
+                    jwtUtils.revokeTokenById(claims.getId(), claims.getExpiration());
+                } else {
+                    jwtUtils.revokeUserTokens(claims.getSubject());
+                }
             } catch (Exception ignored) {}
         }
         SecurityContextHolder.clearContext();
+    }
+
+    private boolean isOtpRateLimited(String cleanEmail) {
+        return isOtpRateLimited(cleanEmail, System.currentTimeMillis());
+    }
+
+    boolean isOtpRateLimited(String cleanEmail, long nowMs) {
+        java.util.Deque<Long> timestamps = otpRequestBuckets.get(cleanEmail, k -> new java.util.ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && nowMs - timestamps.peekFirst() > OTP_QUOTA_WINDOW_MS) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= OTP_QUOTA_MAX_REQUESTS) {
+                return true;
+            }
+            timestamps.addLast(nowMs);
+            return false;
+        }
+    }
+
+    long otpBucketCount() {
+        otpRequestBuckets.cleanUp();
+        return otpRequestBuckets.estimatedSize();
     }
 
     @Override
@@ -249,12 +286,16 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
 
-        // Anti-spam & Cooldown check: 60 seconds minimum between OTP requests
+        // Anti-spam & Cooldown check: 60 seconds minimum between OTP requests, plus max 5 per 15 min
         var recentTokenOpt = passwordResetTokenRepository.findTopByEmailOrderByCreatedAtDesc(cleanEmail);
         if (recentTokenOpt.isPresent() && recentTokenOpt.get().getCreatedAt() != null
                 && recentTokenOpt.get().getCreatedAt().isAfter(LocalDateTime.now().minusSeconds(60))) {
             log.warn("[Password Reset Cooldown] Request throttled for email: {} (requested within last 60 seconds)", cleanEmail);
             return; // Anti-enumeration: returns identically without alerting attacker
+        }
+        if (isOtpRateLimited(cleanEmail)) {
+            log.warn("[Password Reset Security] Rolling 15-min OTP quota exceeded for email: {}", cleanEmail);
+            return;
         }
 
         // Invalidate all previous unexpired tokens for this email to prevent token stacking

@@ -185,4 +185,71 @@ class QueryCompilerTest {
         assertEquals(500, compiled.getParameters().getValue("limit"));
         assertEquals(0L, compiled.getParameters().getValue("offset"));
     }
+
+    @Test
+    @DisplayName("Filter-only child join on EMPLOYEE deduplicates with DISTINCT and handles null rule values")
+    void testEmployeeFilterOnlyChildJoinDistinctAndNullValues() {
+        FilterGroupDto group = FilterGroupDto.builder()
+                .conjunction("AND")
+                .rules(List.of(
+                        FilterRuleDto.builder()
+                                .fieldId("attendance.status")
+                                .operator("EQUALS")
+                                .values(List.of("LATE"))
+                                .build(),
+                        FilterRuleDto.builder()
+                                .fieldId("employee.department")
+                                .operator("IN")
+                                .values(java.util.Collections.singletonList(null))
+                                .build()
+                ))
+                .build();
+
+        QueryRequestDto req = QueryRequestDto.builder()
+                .rootEntity("EMPLOYEE")
+                .selectedFields(List.of("employee.code", "employee.fullName"))
+                .filterGroup(group)
+                .build();
+
+        QueryCompiler.CompiledQuery compiled = compiler.compile(req);
+        assertTrue(compiled.getSelectSql().startsWith("SELECT DISTINCT "));
+        assertTrue(compiled.getCountSql().startsWith("SELECT COUNT(DISTINCT e.id)"));
+        assertThrows(IllegalArgumentException.class, () -> compiler.compile(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> compiler.compile(QueryRequestDto.builder().rootEntity("INVALID_ENTITY").build()));
+    }
+
+    @Test
+    @DisplayName("Manager without PAYROLL_MANAGE is blocked from payroll queries and row-scoped on employee queries")
+    void testManagerSecurityAndRowScoping() {
+        var mgrPrincipal = com.example.hr_management_backend.core.security.UserPrincipal.builder()
+                .id(10L)
+                .email("mgr@company.com")
+                .employeeId(77L)
+                .authorities(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_MANAGER")))
+                .build();
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                mgrPrincipal, null, mgrPrincipal.getAuthorities());
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+        try {
+            QueryRequestDto payrollSortReq = QueryRequestDto.builder()
+                    .rootEntity("EMPLOYEE")
+                    .selectedFields(List.of("employee.code"))
+                    .sortBy("payroll.netTakeHome")
+                    .build();
+            assertThrows(org.springframework.security.access.AccessDeniedException.class,
+                    () -> compiler.compile(payrollSortReq),
+                    "Manager without PAYROLL_MANAGE cannot reference payroll columns even via sortBy");
+
+            QueryRequestDto empReq = QueryRequestDto.builder()
+                    .rootEntity("EMPLOYEE")
+                    .selectedFields(List.of("employee.code"))
+                    .build();
+            QueryCompiler.CompiledQuery compiled = compiler.compile(empReq);
+            assertTrue(compiled.getSelectSql().contains("(e.manager_id = :_callerManagerId OR e.id = :_callerManagerId)"));
+            assertEquals(77L, compiled.getParameters().getValue("_callerManagerId"));
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
 }

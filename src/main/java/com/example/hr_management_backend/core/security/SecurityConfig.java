@@ -77,13 +77,21 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth ->
                         auth.requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                                .requestMatchers("/api/auth/**").permitAll()
+                                .requestMatchers(
+                                        "/api/auth/login",
+                                        "/api/auth/logout",
+                                        "/api/auth/forgot-password",
+                                        "/api/auth/reset-password",
+                                        "/api/auth/activate",
+                                        "/api/auth/account-status",
+                                        "/api/auth/me"
+                                ).permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/banners/images/**").permitAll()
                                 .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/employees/avatars/**", "/api/employees/avatars/**").permitAll()
                                 .requestMatchers("/ws/**", "/ws/tambola/**", "/ws/scribbil/**", "/ws/draw-and-guess/**").permitAll()
-                                .requestMatchers("/", "/index.html", "/*.js", "/*.json", "/*.wasm", "/*.png", "/assets/**", "/icons/**", "/canvaskit/**", "/flutter.js", "/flutter_bootstrap.js", "/flutter_service_worker.js").permitAll()
+                                .requestMatchers("/", "/index.html", "/error", "/*.js", "/*.json", "/*.wasm", "/*.png", "/assets/**", "/icons/**", "/canvaskit/**", "/flutter.js", "/flutter_bootstrap.js", "/flutter_service_worker.js").permitAll()
                                 .requestMatchers("/api/**", "/api/v1/**").authenticated()
-                                .anyRequest().permitAll()
+                                .anyRequest().authenticated()
                 );
 
         http.authenticationProvider(authenticationProvider());

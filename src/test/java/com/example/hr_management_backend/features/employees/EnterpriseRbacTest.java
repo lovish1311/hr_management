@@ -539,4 +539,68 @@ public class EnterpriseRbacTest {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
     }
+
+    @Test
+    @DisplayName("Security Deep-Dive: Bank fields WRITE_ONLY, createEmployee ignores forged ID, peer PII masked, /me blocks anonymousUser")
+    void testDeepSecurityHardeningBankFieldsPiiMaskingIdOverwriteAndAnonymousMe() throws Exception {
+        // 1. Bank account / IFSC omitted from serialized Employee JSON
+        Employee empWithBank = Employee.builder()
+                .id(employee1.getId())
+                .firstName("Bank")
+                .lastName("Safe")
+                .email("bank.safe@company.com")
+                .bankAccountNumber("123456789012")
+                .ifscCode("HDFC0001234")
+                .build();
+        String json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .writeValueAsString(empWithBank);
+        assertFalse(json.contains("123456789012"), "bankAccountNumber must never serialize in JSON responses");
+        assertFalse(json.contains("HDFC0001234"), "ifscCode must never serialize in JSON responses");
+
+        // 2. Forged ID on createEmployee creates a brand-new row instead of overwriting existing employee
+        String origEmail = employee1.getEmail();
+        Employee forged = Employee.builder()
+                .id(employee1.getId())
+                .firstName("New")
+                .lastName("Hire")
+                .email("newhire." + java.util.UUID.randomUUID() + "@company.com")
+                .role("EMPLOYEE")
+                .build();
+        Employee created = employeeService.createEmployee(forged);
+        assertNotEquals(employee1.getId(), created.getId());
+        assertEquals(origEmail, employeeRepository.findById(employee1.getId()).orElseThrow().getEmail());
+
+        // 3. Regular EMPLOYEE viewing another employee's detail gets leaveBalance, authorities, and attendance waivers masked
+        employee2.setLateArrivalAllowedUntil(java.time.LocalTime.of(11, 30));
+        employeeRepository.save(employee2);
+        var callerPrincipal = com.example.hr_management_backend.core.security.UserPrincipal.builder()
+                .id(1L).email(employee1.getEmail()).employeeId(employee1.getId())
+                .authorities(List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_EMPLOYEE")))
+                .build();
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                callerPrincipal, null, callerPrincipal.getAuthorities());
+        try {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+            EmployeeDetailDto peerView = employeeService.getEmployeeDetail(employee2.getId());
+            assertNull(peerView.getLateArrivalAllowedUntil());
+            assertNull(peerView.getLeaveBalance());
+            assertNull(peerView.getAccountStatus());
+            assertTrue(peerView.getAuthorities().isEmpty());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+
+        // 4. AuthController /api/auth/me returns 401 (never 500) for Spring AnonymousAuthenticationToken
+        var anonAuth = new org.springframework.security.authentication.AnonymousAuthenticationToken(
+                "key", "anonymousUser", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ANONYMOUS")));
+        try {
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(anonAuth);
+            var authController = new com.example.hr_management_backend.features.auth.controller.AuthController(authService);
+            var resp = authController.getCurrentUser();
+            assertEquals(401, resp.getStatusCode().value());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
 }

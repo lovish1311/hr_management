@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class AuthController {
 
@@ -38,7 +37,9 @@ public class AuthController {
     @GetMapping("/me")
     public ResponseEntity<User> getCurrentUser() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || "anonymousUser".equalsIgnoreCase(String.valueOf(authentication.getPrincipal()))
+                || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
             return ResponseEntity.status(401).build();
         }
         User user = authService.getCurrentUser(authentication.getName());

@@ -35,6 +35,7 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
     private final EmployeeRepository employeeRepository;
     private final DrawGuessRoomRepository roomRepository;
     private final DrawGuessGameService gameService;
+    private final com.example.hr_management_backend.core.security.CustomUserDetailsService userDetailsService;
 
     public DrawGuessWebSocketHandler(
             DrawGuessWebSocketSessionManager sessionManager,
@@ -42,13 +43,15 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             JwtUtils jwtUtils,
             EmployeeRepository employeeRepository,
             DrawGuessRoomRepository roomRepository,
-            @Lazy DrawGuessGameService gameService) {
+            @Lazy DrawGuessGameService gameService,
+            com.example.hr_management_backend.core.security.CustomUserDetailsService userDetailsService) {
         this.sessionManager = sessionManager;
         this.objectMapper = objectMapper;
         this.jwtUtils = jwtUtils;
         this.employeeRepository = employeeRepository;
         this.roomRepository = roomRepository;
         this.gameService = gameService;
+        this.userDetailsService = userDetailsService;
     }
 
     @Override
@@ -72,12 +75,14 @@ public class DrawGuessWebSocketHandler extends TextWebSocketHandler {
             try {
                 if (jwtUtils.validateJwtToken(token)) {
                     employeeEmail = jwtUtils.getUserNameFromJwtToken(token);
-                    Employee emp = employeeRepository.findByEmail(employeeEmail).orElse(null);
-                    if (emp != null) {
-                        employeeId = emp.getId();
-                        String fullName = ((emp.getFirstName() != null ? emp.getFirstName() : "") + " " +
-                                (emp.getLastName() != null ? emp.getLastName() : "")).trim();
-                        employeeName = !fullName.isBlank() ? fullName : emp.getEmail();
+                    if (userDetailsService.isAccountActive(employeeEmail)) {
+                        Employee emp = employeeRepository.findByEmail(employeeEmail).orElse(null);
+                        if (emp != null) {
+                            employeeId = emp.getId();
+                            String fullName = ((emp.getFirstName() != null ? emp.getFirstName() : "") + " " +
+                                    (emp.getLastName() != null ? emp.getLastName() : "")).trim();
+                            employeeName = !fullName.isBlank() ? fullName : emp.getEmail();
+                        }
                     }
                 }
             } catch (Exception e) {

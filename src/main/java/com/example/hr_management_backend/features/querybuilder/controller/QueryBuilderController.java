@@ -33,8 +33,8 @@ public class QueryBuilderController {
 
     @GetMapping("/metadata")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
-    public ResponseEntity<MetadataCatalogDto> getMetadataCatalog() {
-        return ResponseEntity.ok(metadataService.getMetadataCatalog());
+    public ResponseEntity<MetadataCatalogDto> getMetadataCatalog(Authentication auth) {
+        return ResponseEntity.ok(metadataService.getMetadataCatalog(canAccessPayroll(auth)));
     }
 
     @PostMapping("/preview")
@@ -55,8 +55,17 @@ public class QueryBuilderController {
             @RequestBody QueryRequestDto request,
             @RequestParam(defaultValue = "XLSX") String format) {
 
+        String normalizedFormat = format != null ? format.trim().toUpperCase() : "XLSX";
+        if (!"CSV".equals(normalizedFormat) && !"XLSX".equals(normalizedFormat)) {
+            throw new IllegalArgumentException("Unsupported export format: " + format + ". Allowed formats: XLSX, CSV");
+        }
+
+        // Compile synchronously on the authenticated request thread before opening the response stream
+        com.example.hr_management_backend.features.querybuilder.compiler.QueryCompiler.CompiledQuery compiled =
+                executionService.compileExportQuery(request);
+
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        boolean isCsv = "CSV".equalsIgnoreCase(format);
+        boolean isCsv = "CSV".equals(normalizedFormat);
         String extension = isCsv ? "csv" : "xlsx";
         String filename = String.format("TeamJoy_Report_%s.%s", timestamp, extension);
 
@@ -66,7 +75,7 @@ public class QueryBuilderController {
 
         StreamingResponseBody stream = outputStream -> {
             try {
-                executionService.streamExport(request, format, outputStream);
+                executionService.writeExport(compiled, normalizedFormat, outputStream);
             } catch (Exception e) {
                 log.error("Streaming report export failed: {}", e.getMessage(), e);
                 throw new RuntimeException("Report export failed", e);
@@ -85,7 +94,7 @@ public class QueryBuilderController {
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'HR', 'MANAGER') or hasAuthority('PAYROLL_MANAGE')")
     public ResponseEntity<List<QueryTemplateDto>> getTemplates(Authentication auth) {
         Long empId = resolveEmployeeId(auth);
-        return ResponseEntity.ok(templateService.getAccessibleTemplates(empId));
+        return ResponseEntity.ok(templateService.getAccessibleTemplates(empId, isAdminOrHr(auth)));
     }
 
     @GetMapping("/templates/{id}")
@@ -125,6 +134,13 @@ public class QueryBuilderController {
         return auth.getAuthorities().stream()
                 .map(org.springframework.security.core.GrantedAuthority::getAuthority)
                 .anyMatch(a -> a.equals("ROLE_SUPER_ADMIN") || a.equals("ROLE_ADMIN") || a.equals("ROLE_HR"));
+    }
+
+    private boolean canAccessPayroll(Authentication auth) {
+        if (auth == null) return false;
+        return isAdminOrHr(auth) || auth.getAuthorities().stream()
+                .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                .anyMatch(a -> a.equals("PAYROLL_MANAGE"));
     }
 
     private Long resolveEmployeeId(Authentication auth) {

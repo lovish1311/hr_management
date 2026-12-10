@@ -87,7 +87,11 @@ public class Employee {
     private LocalDate noticeEndDate;
 
     private String phoneNumber;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String bankAccountNumber;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     private String ifscCode;
 
     private LocalDate dateOfBirth;

@@ -46,5 +46,13 @@ class QueryMetadataServiceTest {
         assertEquals("ENUM", def.getDataType());
         assertTrue(def.getOptions().contains("Engineering"));
         assertTrue(def.getOptions().contains("HR"));
+
+        assertTrue(metadataService.isFieldRegistered("payroll.lopDays"));
+        assertTrue(metadataService.isFieldRegistered("payroll.paidDays"));
+        assertTrue(metadataService.isFieldRegistered("attendance.checkInTime"));
+
+        MetadataCatalogDto restricted = metadataService.getMetadataCatalog(false);
+        assertEquals(3, restricted.getEntities().size());
+        assertFalse(restricted.getEntities().stream().anyMatch(e -> "PAYROLL".equals(e.getEntityId())));
     }
 }

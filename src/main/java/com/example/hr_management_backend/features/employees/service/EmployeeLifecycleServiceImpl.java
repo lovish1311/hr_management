@@ -36,6 +36,7 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
     private final PermissionWebSocketSessionManager permissionWebSocketSessionManager;
     private final SalaryStructureRepository salaryStructureRepository;
     private final com.example.hr_management_backend.features.leaves.repository.LeaveBalanceRepository leaveBalanceRepository;
+    private final com.example.hr_management_backend.features.leaves.repository.LeaveRequestRepository leaveRequestRepository;
     private final com.example.hr_management_backend.features.leaves.service.LeaveAccrualService leaveAccrualService;
 
     @Override
@@ -192,8 +193,23 @@ public class EmployeeLifecycleServiceImpl implements EmployeeLifecycleService {
                 r.setManager(newManager);
             }
             employeeRepository.saveAll(reportees);
-            log.info("[Lifecycle] Reassigned {} subordinates from departing manager {} to new manager {}",
-                    reportees.size(), employeeId, newMgrId);
+
+            // Reassign in-flight PENDING / CANCEL_REQUESTED leaves pointing to departing manager
+            List<Long> reporteeIds = reportees.stream().map(Employee::getId).toList();
+            var openLeaves = leaveRequestRepository.findOpenRequestsForManagerOrEmployees(employeeId, reporteeIds);
+            if (!openLeaves.isEmpty()) {
+                openLeaves.forEach(lr -> lr.setApprovedBy(newMgrId));
+                leaveRequestRepository.saveAll(openLeaves);
+            }
+            log.info("[Lifecycle] Reassigned {} subordinates (and {} open leave requests) from departing manager {} to new manager {}",
+                    reportees.size(), openLeaves.size(), employeeId, newMgrId);
+        } else {
+            // Even with zero direct subordinates, clear any stale open approvedBy references to departing manager
+            var openLeaves = leaveRequestRepository.findOpenRequestsByApprovedBy(employeeId);
+            if (!openLeaves.isEmpty()) {
+                openLeaves.forEach(lr -> lr.setApprovedBy(null));
+                leaveRequestRepository.saveAll(openLeaves);
+            }
         }
 
         LocalDate effectiveDate = (req != null && req.getRelievingDate() != null)
